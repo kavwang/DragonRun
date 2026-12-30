@@ -1,7 +1,10 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 
-export function createSceneContext(container, { onPresetChange, onCanvasTap } = {}) {
+export function createSceneContext(
+  container,
+  { onPresetChange, onCanvasTap, onSwipe, onSwipeEnd } = {}
+) {
   if (!container) {
     throw new Error('createSceneContext requires a valid container element.');
   }
@@ -77,6 +80,15 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
   let pointerStartY = 0;
   let totalDragDist = 0;
 
+  // Touch gesture tracking (1-finger swipe gameplay, 2-finger pinch/orbit camera)
+  const activeTouches = new Map();
+  let touchSwipeStart = null;
+  let touchSwipeTriggered = false;
+  let touchSwipedDir = null;
+  let pinchPrevDist = 0;
+  let pinchPrevMidX = 0;
+  let pinchPrevMidY = 0;
+
   let currentCamX = presets[0].offsetX;
   let currentCamY = presets[0].offsetY;
   let currentCamZ = presets[0].offsetZ;
@@ -147,6 +159,9 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
     let targetLookY;
     let targetLookZ;
 
+    const portraitBoost =
+      camera.aspect < 0.88 ? Math.min(1, (0.88 - camera.aspect) / 0.45) : 0;
+
     if (preset.firstPerson) {
       const duckOffset = isDucking ? -0.78 : 0;
       const headX = dinoX;
@@ -182,7 +197,7 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
         -0.12,
         Math.min(1.18, basePitch + pitchOffset)
       );
-      const radius = baseRadius * zoomScale;
+      const radius = baseRadius * zoomScale * (1 + portraitBoost * 0.34);
 
       const cosPitch = Math.cos(pitch);
       targetCamX = pivotX + Math.sin(yaw) * cosPitch * radius;
@@ -212,7 +227,8 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
     const targetFov =
       CONFIG.CAMERA.FOV_MIN +
       speedRatio * (CONFIG.CAMERA.FOV_MAX - CONFIG.CAMERA.FOV_MIN) +
-      (dashActive ? CONFIG.CAMERA.FOV_DASH_BONUS : 0);
+      (dashActive ? CONFIG.CAMERA.FOV_DASH_BONUS : 0) +
+      portraitBoost * 12;
 
     if (Math.abs(targetFov - currentFov) > 0.02) {
       const fovAlpha = safeDt === 0 ? 1 : 1 - Math.exp(-5.0 * safeDt);
@@ -245,7 +261,40 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
     renderer.setSize(nextW, nextH);
   }
 
+  function getTwoTouchMetrics() {
+    const pts = Array.from(activeTouches.values());
+    const a = pts[0];
+    const b = pts[1];
+    return {
+      dist: Math.hypot(b.x - a.x, b.y - a.y),
+      midX: (a.x + b.x) * 0.5,
+      midY: (a.y + b.y) * 0.5,
+    };
+  }
+
   function onPointerDown(event) {
+    if (event.pointerType === 'touch') {
+      activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      try {
+        renderer.domElement.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+      if (activeTouches.size === 1) {
+        touchSwipeStart = { x: event.clientX, y: event.clientY };
+        touchSwipeTriggered = false;
+        touchSwipedDir = null;
+      } else if (activeTouches.size === 2) {
+        const m = getTwoTouchMetrics();
+        pinchPrevDist = m.dist;
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+        touchSwipeStart = null;
+        touchSwipeTriggered = true;
+      }
+      return;
+    }
+
     if (event.button !== 0 && event.button !== 2) {
       return;
     }
@@ -265,6 +314,54 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
   }
 
   function onPointerMove(event) {
+    if (event.pointerType === 'touch') {
+      if (!activeTouches.has(event.pointerId)) {
+        return;
+      }
+      activeTouches.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (activeTouches.size === 2) {
+        const m = getTwoTouchMetrics();
+        if (pinchPrevDist > 12) {
+          const zoomDelta = (pinchPrevDist - m.dist) * 0.0042;
+          zoomScale = Math.max(
+            CONFIG.CAMERA.ZOOM_MIN,
+            Math.min(CONFIG.CAMERA.ZOOM_MAX, zoomScale + zoomDelta)
+          );
+        }
+        const mdx = m.midX - pinchPrevMidX;
+        const mdy = m.midY - pinchPrevMidY;
+        yawOffset = Math.max(
+          -CONFIG.CAMERA.ORBIT_YAW_LIMIT,
+          Math.min(CONFIG.CAMERA.ORBIT_YAW_LIMIT, yawOffset - mdx * 0.0065)
+        );
+        pitchOffset = Math.max(
+          CONFIG.CAMERA.ORBIT_PITCH_MIN,
+          Math.min(CONFIG.CAMERA.ORBIT_PITCH_MAX, pitchOffset + mdy * 0.0055)
+        );
+        pinchPrevDist = m.dist;
+        pinchPrevMidX = m.midX;
+        pinchPrevMidY = m.midY;
+        return;
+      }
+
+      if (activeTouches.size === 1 && touchSwipeStart && !touchSwipeTriggered) {
+        const dx = event.clientX - touchSwipeStart.x;
+        const dy = event.clientY - touchSwipeStart.y;
+        const threshold = 32;
+        if (Math.hypot(dx, dy) >= threshold) {
+          touchSwipeTriggered = true;
+          if (Math.abs(dx) >= Math.abs(dy)) {
+            touchSwipedDir = dx > 0 ? 'right' : 'left';
+          } else {
+            touchSwipedDir = dy > 0 ? 'down' : 'up';
+          }
+          onSwipe?.(touchSwipedDir);
+        }
+      }
+      return;
+    }
+
     if (!dragging || event.pointerId !== activePointerId) {
       return;
     }
@@ -287,6 +384,37 @@ export function createSceneContext(container, { onPresetChange, onCanvasTap } = 
   }
 
   function onPointerUp(event) {
+    if (event.pointerType === 'touch') {
+      if (!activeTouches.has(event.pointerId)) {
+        return;
+      }
+      const prev = activeTouches.get(event.pointerId);
+      activeTouches.delete(event.pointerId);
+      try {
+        renderer.domElement.releasePointerCapture(event.pointerId);
+      } catch {
+        // Ignore capture errors
+      }
+      if (activeTouches.size === 0) {
+        if (!touchSwipeTriggered && touchSwipeStart) {
+          const tapDist = Math.hypot(prev.x - touchSwipeStart.x, prev.y - touchSwipeStart.y);
+          if (tapDist < 12) {
+            onCanvasTap?.();
+          }
+        }
+        if (touchSwipedDir) {
+          onSwipeEnd?.(touchSwipedDir);
+        }
+        touchSwipeStart = null;
+        touchSwipeTriggered = false;
+        touchSwipedDir = null;
+        pinchPrevDist = 0;
+      } else if (activeTouches.size === 1) {
+        pinchPrevDist = 0;
+      }
+      return;
+    }
+
     if (!dragging || event.pointerId !== activePointerId) {
       return;
     }

@@ -18,6 +18,11 @@ body {
   background: #9ad4ff;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, 'Microsoft JhengHei', sans-serif;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: none;
 }
 
 #game-container {
@@ -36,13 +41,13 @@ body {
 
 #hud {
   position: fixed;
-  top: 14px;
-  left: 14px;
-  right: 14px;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
   pointer-events: none;
   z-index: 10;
 }
@@ -502,4 +507,194 @@ kbd {
   margin: 14px 0 0;
   font-size: 13px;
   color: #cbd5e1;
+}
+
+/* On-screen mobile touch controls */
+#touch-controls {
+  position: fixed;
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  pointer-events: none;
+  z-index: 15;
+}
+
+.touch-cluster {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.touch-btn {
+  min-width: 62px;
+  min-height: 62px;
+  padding: 0;
+  border-radius: 16px;
+  border: 2.5px solid rgba(255, 255, 255, 0.42);
+  background: rgba(15, 23, 42, 0.52);
+  color: #f8fafc;
+  font-size: 24px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+}
+
+.touch-btn.touch-jump {
+  background: rgba(34, 197, 94, 0.58);
+  border-color: rgba(187, 247, 208, 0.72);
+}
+
+.touch-btn.touch-duck {
+  background: rgba(59, 130, 246, 0.54);
+  border-color: rgba(191, 219, 254, 0.7);
+}
+
+.touch-btn.touch-fire {
+  min-width: 52px;
+  min-height: 52px;
+  font-size: 20px;
+  background: rgba(239, 68, 68, 0.54);
+  border-color: rgba(254, 202, 202, 0.72);
+}
+
+.touch-btn.is-pressed,
+.touch-btn:active {
+  transform: scale(0.92);
+  background: rgba(250, 204, 21, 0.68);
+  border-color: #fef08a;
+}
+
+body.touch-ui-active #controls-hint {
+  display: none;
+}
+
+.mobile-tip {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  kbd {
+    display: none;
+  }
+
+  .desktop-tip {
+    display: none;
+  }
+
+  .mobile-tip {
+    display: inline;
+  }
+}
+
+@media (max-width: 768px) {
+  .hud-group {
+    gap: 5px;
+  }
+
+  .hud-pill {
+    padding: 5px 8px;
+    border-radius: 8px;
+    border-width: 1.5px;
+    gap: 4px;
+  }
+
+  .hud-label {
+    font-size: 10px;
+  }
+
+  .hud-value {
+    font-size: 14px;
+  }
+
+  .hud-biome,
+  .hud-weapon {
+    font-size: 11px;
+  }
+
+  .hud-btn {
+    padding: 4px 7px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  #boss-bar {
+    top: max(98px, calc(env(safe-area-inset-top) + 86px));
+    width: min(360px, 88vw);
+    padding: 6px 10px;
+  }
+
+  #powerup-bar {
+    top: max(106px, calc(env(safe-area-inset-top) + 94px));
+    left: max(10px, env(safe-area-inset-left));
+  }
+
+  .powerup-chip {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+
+  #callout-banner {
+    font-size: 15px;
+    padding: 6px 14px;
+    top: 26%;
+  }
+
+  #start-overlay {
+    padding-bottom: 18vh;
+  }
+
+  .start-card {
+    padding: 18px 20px;
+  }
+
+  #start-title {
+    font-size: 24px;
+  }
+
+  .start-tips {
+    font-size: 11px;
+    gap: 6px 8px;
+  }
+}
+
+@media (max-width: 480px) {
+  #hud {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    gap: 6px;
+  }
+
+  .hud-right {
+    gap: 5px;
+  }
+
+  .hud-tools {
+    gap: 4px;
+  }
+
+  .touch-btn {
+    min-width: 56px;
+    min-height: 56px;
+    font-size: 22px;
+    border-radius: 14px;
+  }
+
+  .touch-btn.touch-fire {
+    min-width: 48px;
+    min-height: 48px;
+    font-size: 18px;
+  }
+
+  .touch-cluster {
+    gap: 8px;
+  }
 }

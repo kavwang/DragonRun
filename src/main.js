@@ -28,6 +28,27 @@ const hud = createHud({
   onToggleAutoFire: () => {
     game?.toggleAutoFire();
   },
+  onLeft: () => {
+    game?.switchLane(-1);
+  },
+  onRight: () => {
+    game?.switchLane(1);
+  },
+  onJump: () => {
+    game?.jump();
+  },
+  onDuckChange: (active) => {
+    game?.setDuck(active);
+  },
+  onManualFireChange: (active) => {
+    game?.setManualFire(active);
+  },
+  onUserGesture: () => {
+    game?.unlockAudio();
+  },
+  onToggleTouchControls: () => {
+    game?.unlockAudio();
+  },
 });
 
 game = createGame({

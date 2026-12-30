@@ -46,6 +46,26 @@ export function createGame({ container, hud, onGameOver } = {}) {
         startRun();
       }
     },
+    onSwipe: (dir) => {
+      audio.unlock();
+      if (dir === 'left') {
+        switchLane(-1);
+      } else if (dir === 'right') {
+        switchLane(1);
+      } else if (dir === 'up') {
+        jump();
+      } else if (dir === 'down') {
+        swipeDuckRemaining = 0.62;
+        swipeDuckHeld = true;
+        syncDuckState();
+      }
+    },
+    onSwipeEnd: (dir) => {
+      if (dir === 'down') {
+        swipeDuckHeld = false;
+        syncDuckState();
+      }
+    },
   });
 
   const textures = createGameTextures();
@@ -126,6 +146,18 @@ export function createGame({ container, hud, onGameOver } = {}) {
   let autoFire = true;
   let manualFireHeld = false;
   let fireCooldown = 0;
+  let manualDuckHeld = false;
+  let swipeDuckHeld = false;
+  let swipeDuckRemaining = 0;
+
+  function syncDuckState() {
+    const active = manualDuckHeld || swipeDuckHeld || swipeDuckRemaining > 0;
+    if (status === 'RUNNING') {
+      player.setDuck(active);
+    } else if (!active) {
+      player.setDuck(false);
+    }
+  }
 
   let gameOverAtMs = 0;
   let hintTimeoutId = 0;
@@ -218,6 +250,9 @@ export function createGame({ container, hud, onGameOver } = {}) {
 
   function enterGameOver() {
     status = 'GAME_OVER';
+    manualDuckHeld = false;
+    swipeDuckHeld = false;
+    swipeDuckRemaining = 0;
     gameOverAtMs = performance.now();
     player.setDead(true);
     audio.playGameOver();
@@ -396,6 +431,12 @@ export function createGame({ container, hud, onGameOver } = {}) {
       if (appleRemaining > 0) appleRemaining = Math.max(0, appleRemaining - dt);
       if (magnetRemaining > 0) magnetRemaining = Math.max(0, magnetRemaining - dt);
       if (invulnRemaining > 0) invulnRemaining = Math.max(0, invulnRemaining - dt);
+      if (swipeDuckRemaining > 0) {
+        swipeDuckRemaining = Math.max(0, swipeDuckRemaining - dt);
+        if (swipeDuckRemaining <= 0) {
+          syncDuckState();
+        }
+      }
 
       if (megaRemaining > 0) {
         megaRemaining = Math.max(0, megaRemaining - dt);
@@ -691,11 +732,8 @@ export function createGame({ container, hud, onGameOver } = {}) {
   }
 
   function setDuck(active) {
-    if (status === 'RUNNING') {
-      player.setDuck(Boolean(active));
-    } else if (!active) {
-      player.setDuck(false);
-    }
+    manualDuckHeld = Boolean(active);
+    syncDuckState();
   }
 
   function setManualFire(active) {
@@ -767,6 +805,9 @@ export function createGame({ container, hud, onGameOver } = {}) {
     weaponLevel = 1;
     fireCooldown = 0;
     manualFireHeld = false;
+    manualDuckHeld = false;
+    swipeDuckHeld = false;
+    swipeDuckRemaining = 0;
     speed = CONFIG.BASE_SPEED;
     effectiveSpeed = CONFIG.BASE_SPEED;
     gameOverAtMs = 0;

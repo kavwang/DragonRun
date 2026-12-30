@@ -2,7 +2,11 @@
 <html lang="zh-Hant">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>DragonRun — 3D 方塊恐龍跑酷</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="./styles.css" />
@@ -61,6 +65,9 @@
           <button id="camera-reset-btn" class="hud-btn" type="button" title="重置鏡頭角度與縮放 (X 或雙擊畫面)">
             ↺ <kbd>X</kbd>
           </button>
+          <button id="touch-toggle-btn" class="hud-btn" type="button" title="顯示/隱藏觸控按鈕" aria-label="顯示/隱藏觸控按鈕">
+            🎮
+          </button>
           <button id="mute-btn" class="hud-btn" type="button" title="開啟/靜音音效 (M)">
             <span id="mute-icon">🔊</span> <kbd>M</kbd>
           </button>
@@ -86,18 +93,33 @@
       A/D 換道 • Space 跳躍頂 ? 磚塊 • S 蹲下/速降 • F 自動射擊 / J 開火 • 拖曳轉視角 • V 切視角
     </div>
 
+    <div id="touch-controls" aria-label="觸控操作按鈕" hidden>
+      <div class="touch-cluster touch-left">
+        <button id="btn-left" class="touch-btn" type="button" aria-label="向左換道">◀</button>
+        <button id="btn-right" class="touch-btn" type="button" aria-label="向右換道">▶</button>
+      </div>
+      <div class="touch-cluster touch-right">
+        <button id="btn-fire" class="touch-btn touch-fire" type="button" aria-label="手動開火">🔥</button>
+        <button id="btn-duck" class="touch-btn touch-duck" type="button" aria-label="蹲下與速降">▼</button>
+        <button id="btn-jump" class="touch-btn touch-jump" type="button" aria-label="跳躍">▲</button>
+      </div>
+    </div>
+
     <div id="start-overlay" role="dialog" aria-labelledby="start-title">
       <div class="start-card">
         <h1 id="start-title">DRAGON RUN 3D</h1>
         <p class="start-sub">方塊恐龍 × 瑪利歐 × 雷電戰機</p>
-        <button id="start-btn" type="button">按 Space 起跳開跑</button>
+        <button id="start-btn" type="button">點擊或按 Space 開跑</button>
         <div class="start-tips">
-          <span><kbd>A</kbd>/<kbd>D</kbd> 換道</span>
-          <span><kbd>Space</kbd> 跳躍頂 <kbd>?</kbd></span>
-          <span><kbd>S</kbd> 蹲下/速降</span>
-          <span><kbd>F</kbd> 自動射擊 / <kbd>J</kbd> 開火</span>
-          <span>拖曳/滾輪 視角</span>
-          <span><kbd>V</kbd> 切視角</span>
+          <span class="desktop-tip"><kbd>A</kbd>/<kbd>D</kbd> 換道</span>
+          <span class="desktop-tip"><kbd>Space</kbd> 跳躍頂 ?</span>
+          <span class="desktop-tip"><kbd>S</kbd> 蹲下/速降</span>
+          <span class="desktop-tip"><kbd>F</kbd> 自動射擊 / <kbd>J</kbd> 開火</span>
+          <span class="desktop-tip">拖曳/滾輪 視角</span>
+          <span class="mobile-tip">左右滑動／◀▶ 換道</span>
+          <span class="mobile-tip">上滑／▲ 跳躍頂 ? 磚塊</span>
+          <span class="mobile-tip">下滑／▼ 蹲下與速降</span>
+          <span class="mobile-tip">雙指縮放與旋轉 3D 視角</span>
         </div>
       </div>
     </div>

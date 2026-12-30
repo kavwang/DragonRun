@@ -17,6 +17,13 @@ export function createHud({
   onResetCamera,
   onToggleMute,
   onToggleAutoFire,
+  onLeft,
+  onRight,
+  onJump,
+  onDuckChange,
+  onManualFireChange,
+  onUserGesture,
+  onToggleTouchControls,
 } = {}) {
   const scorePillEl = document.getElementById('score-pill');
   const scoreEl = document.getElementById('score-value');
@@ -27,6 +34,13 @@ export function createHud({
   const weaponLabelEl = document.getElementById('weapon-label');
   const autofireBtnEl = document.getElementById('autofire-btn');
   const autofireLabelEl = document.getElementById('autofire-label');
+  const touchToggleBtnEl = document.getElementById('touch-toggle-btn');
+  const touchControlsEl = document.getElementById('touch-controls');
+  const btnLeftEl = document.getElementById('btn-left');
+  const btnRightEl = document.getElementById('btn-right');
+  const btnJumpEl = document.getElementById('btn-jump');
+  const btnDuckEl = document.getElementById('btn-duck');
+  const btnFireEl = document.getElementById('btn-fire');
   const bossBarEl = document.getElementById('boss-bar');
   const bossNameEl = document.getElementById('boss-name');
   const bossHpTextEl = document.getElementById('boss-hp-text');
@@ -305,12 +319,86 @@ export function createHud({
     onToggleAutoFire?.();
   }
 
+  function setTouchControlsVisible(visible) {
+    const show = Boolean(visible);
+    if (touchControlsEl) {
+      touchControlsEl.hidden = !show;
+    }
+    document.body.classList.toggle('touch-ui-active', show);
+    if (touchToggleBtnEl) {
+      touchToggleBtnEl.classList.toggle('is-on', show);
+      touchToggleBtnEl.setAttribute('aria-pressed', String(show));
+    }
+  }
+
+  let touchVisible = Boolean(
+    window.matchMedia?.('(pointer: coarse)')?.matches ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+  );
+  setTouchControlsVisible(touchVisible);
+
+  function handleTouchToggleClick() {
+    touchToggleBtnEl?.blur();
+    touchVisible = !touchVisible;
+    setTouchControlsVisible(touchVisible);
+    onToggleTouchControls?.(touchVisible);
+  }
+
+  // Multi-touch bindings for on-screen buttons
+  const touchCleanup = [];
+  function bindTouchButton(el, { onDown, onUp } = {}) {
+    if (!el) return;
+    const activeIds = new Set();
+    const down = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      activeIds.add(e.pointerId);
+      el.classList.add('is-pressed');
+      onUserGesture?.();
+      onDown?.();
+    };
+    const up = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!activeIds.has(e.pointerId)) return;
+      activeIds.delete(e.pointerId);
+      if (activeIds.size === 0) {
+        el.classList.remove('is-pressed');
+        onUp?.();
+      }
+    };
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('pointerleave', up);
+    el.addEventListener('contextmenu', (e) => e.preventDefault());
+    touchCleanup.push(() => {
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('pointerleave', up);
+    });
+  }
+
+  bindTouchButton(btnLeftEl, { onDown: () => onLeft?.() });
+  bindTouchButton(btnRightEl, { onDown: () => onRight?.() });
+  bindTouchButton(btnJumpEl, { onDown: () => onJump?.() });
+  bindTouchButton(btnDuckEl, {
+    onDown: () => onDuckChange?.(true),
+    onUp: () => onDuckChange?.(false),
+  });
+  bindTouchButton(btnFireEl, {
+    onDown: () => onManualFireChange?.(true),
+    onUp: () => onManualFireChange?.(false),
+  });
+
   startBtnEl?.addEventListener('click', handleStartClick);
   restartBtnEl?.addEventListener('click', handleRestartClick);
   cameraBtnEl?.addEventListener('click', handleCameraClick);
   cameraResetBtnEl?.addEventListener('click', handleCameraResetClick);
   muteBtnEl?.addEventListener('click', handleMuteClick);
   autofireBtnEl?.addEventListener('click', handleAutoFireClick);
+  touchToggleBtnEl?.addEventListener('click', handleTouchToggleClick);
 
   function dispose() {
     if (calloutTimerId) window.clearTimeout(calloutTimerId);
@@ -321,6 +409,8 @@ export function createHud({
     cameraResetBtnEl?.removeEventListener('click', handleCameraResetClick);
     muteBtnEl?.removeEventListener('click', handleMuteClick);
     autofireBtnEl?.removeEventListener('click', handleAutoFireClick);
+    touchToggleBtnEl?.removeEventListener('click', handleTouchToggleClick);
+    for (const cleanup of touchCleanup) cleanup();
   }
 
   return {
@@ -328,6 +418,7 @@ export function createHud({
     setCameraLabel,
     updateWeapon,
     updateBoss,
+    setTouchControlsVisible,
     setMuted,
     showCallout,
     pulseMilestone,
