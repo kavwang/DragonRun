@@ -36,6 +36,8 @@ const KEY_TO_CODE = new Map([
   ['F', 'KeyF'],
   ['j', 'KeyJ'],
   ['J', 'KeyJ'],
+  ['e', 'KeyE'],
+  ['E', 'KeyE'],
 ]);
 
 function getCode(event) {
@@ -96,6 +98,10 @@ export function createInputController(handlers = {}) {
     }
     if (!event.repeat && code === 'KeyF') {
       handlers.onToggleAutoFire?.();
+      return;
+    }
+    if (!event.repeat && code === 'KeyE') {
+      handlers.onTriggerBomb?.();
       return;
     }
 

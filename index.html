@@ -43,6 +43,10 @@
           <span class="hud-label">COMBO</span>
           <span id="combo-value" class="hud-value">x2</span>
         </div>
+        <div class="fever-wrap" id="fever-bar" title="收集寶石與擊中敵人集滿觸發 FEVER 黃金衝刺">
+          <span class="fever-label">FEVER</span>
+          <div class="fever-track"><div id="fever-fill"></div></div>
+        </div>
       </div>
 
       <div class="hud-right">
@@ -56,6 +60,9 @@
           </div>
         </div>
         <div class="hud-tools">
+          <button id="bomb-btn" class="hud-btn bomb-btn" type="button" title="引爆雷電核彈全畫面清場 (E)">
+            💣 <span id="bomb-count">1</span> <kbd>E</kbd>
+          </button>
           <button id="autofire-btn" class="hud-btn is-on" type="button" title="切換自動連射 / 手動開火 (F / 長按 J 或 Shift)">
             🔫 <span id="autofire-label">自動</span> <kbd>F</kbd>
           </button>
@@ -99,6 +106,7 @@
         <button id="btn-right" class="touch-btn" type="button" aria-label="向右換道">▶</button>
       </div>
       <div class="touch-cluster touch-right">
+        <button id="btn-bomb" class="touch-btn touch-bomb" type="button" aria-label="雷電核彈">💣</button>
         <button id="btn-fire" class="touch-btn touch-fire" type="button" aria-label="手動開火">🔥</button>
         <button id="btn-duck" class="touch-btn touch-duck" type="button" aria-label="蹲下與速降">▼</button>
         <button id="btn-jump" class="touch-btn touch-jump" type="button" aria-label="跳躍">▲</button>
@@ -110,6 +118,7 @@
         <h1 id="start-title">DRAGON RUN 3D</h1>
         <p class="start-sub">方塊恐龍 × 瑪利歐 × 雷電戰機</p>
         <button id="start-btn" type="button">點擊或按 Space 開跑</button>
+        <button id="open-hangar-btn" class="secondary-btn" type="button">🦖 機庫與任務</button>
         <div class="start-tips">
           <span class="desktop-tip"><kbd>A</kbd>/<kbd>D</kbd> 換道</span>
           <span class="desktop-tip"><kbd>Space</kbd> 跳躍頂 ?</span>
@@ -140,7 +149,33 @@
           ⚡ 最高連擊：<span id="final-combo-value">x1</span>
         </p>
         <button id="restart-btn" type="button">Play Again</button>
+        <button id="gameover-hangar-btn" class="secondary-btn" type="button">🦖 機庫與任務</button>
         <p class="game-over-hint">Press Space, Enter, or R to Restart</p>
+      </div>
+    </div>
+
+    <div id="hangar-overlay" role="dialog" aria-modal="true" aria-labelledby="hangar-title" hidden>
+      <div class="hangar-card">
+        <div class="hangar-header">
+          <h2 id="hangar-title">🦖 恐龍機庫與任務</h2>
+          <div class="hangar-wallet">💎 <span id="wallet-gems">0</span></div>
+          <button id="close-hangar-btn" class="hud-btn" type="button" aria-label="關閉機庫">✕</button>
+        </div>
+
+        <section class="hangar-section">
+          <h3>🎯 本局挑戰任務</h3>
+          <div id="hangar-missions" class="hangar-list"></div>
+        </section>
+
+        <section class="hangar-section">
+          <h3>🧬 解鎖恐龍外觀（附專屬天賦）</h3>
+          <div id="hangar-skins" class="hangar-grid"></div>
+        </section>
+
+        <section class="hangar-section">
+          <h3>⚡ 永久強化升級</h3>
+          <div id="hangar-upgrades" class="hangar-grid"></div>
+        </section>
       </div>
     </div>
 

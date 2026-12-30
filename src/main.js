@@ -28,6 +28,21 @@ const hud = createHud({
   onToggleAutoFire: () => {
     game?.toggleAutoFire();
   },
+  onTriggerBomb: () => {
+    game?.triggerBomb();
+  },
+  onOpenHangar: () => {
+    game?.openHangar();
+  },
+  onCloseHangar: () => {
+    game?.unlockAudio();
+  },
+  onSelectSkin: (skinId) => {
+    game?.selectSkin(skinId);
+  },
+  onBuyUpgrade: (upgradeId) => {
+    game?.buyUpgrade(upgradeId);
+  },
   onLeft: () => {
     game?.switchLane(-1);
   },
@@ -72,6 +87,7 @@ input = createInputController({
   onResetCamera: () => game.resetCamera(),
   onToggleMute: () => game.toggleMute(),
   onToggleAutoFire: () => game.toggleAutoFire(),
+  onTriggerBomb: () => game.triggerBomb(),
   onManualFireChange: (active) => game.setManualFire(active),
   onRestart: () => {
     if (game.restart()) {

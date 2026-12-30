@@ -17,6 +17,11 @@ export function createHud({
   onResetCamera,
   onToggleMute,
   onToggleAutoFire,
+  onTriggerBomb,
+  onOpenHangar,
+  onCloseHangar,
+  onSelectSkin,
+  onBuyUpgrade,
   onLeft,
   onRight,
   onJump,
@@ -30,6 +35,19 @@ export function createHud({
   const highScoreEl = document.getElementById('high-score-value');
   const speedEl = document.getElementById('speed-value');
   const gemsEl = document.getElementById('gems-value');
+  const feverBarEl = document.getElementById('fever-bar');
+  const feverFillEl = document.getElementById('fever-fill');
+  const bombBtnEl = document.getElementById('bomb-btn');
+  const bombCountEl = document.getElementById('bomb-count');
+  const btnBombEl = document.getElementById('btn-bomb');
+  const openHangarBtnEl = document.getElementById('open-hangar-btn');
+  const gameoverHangarBtnEl = document.getElementById('gameover-hangar-btn');
+  const hangarOverlayEl = document.getElementById('hangar-overlay');
+  const closeHangarBtnEl = document.getElementById('close-hangar-btn');
+  const walletGemsEl = document.getElementById('wallet-gems');
+  const hangarMissionsEl = document.getElementById('hangar-missions');
+  const hangarSkinsEl = document.getElementById('hangar-skins');
+  const hangarUpgradesEl = document.getElementById('hangar-upgrades');
   const weaponPillEl = document.getElementById('weapon-pill');
   const weaponLabelEl = document.getElementById('weapon-label');
   const autofireBtnEl = document.getElementById('autofire-btn');
@@ -123,11 +141,16 @@ export function createHud({
           shieldActive = false,
           magnetRemaining = 0,
           megaRemaining = 0,
+          boostRemaining = 0,
+          homingRemaining = 0,
+          homingPermanent = false,
         } = extra.powerUps;
         const appleSec = appleRemaining > 0 ? Math.ceil(appleRemaining) : 0;
         const magSec = magnetRemaining > 0 ? Math.ceil(magnetRemaining) : 0;
         const megaSec = megaRemaining > 0 ? Math.ceil(megaRemaining) : 0;
-        const key = `${megaSec}|${appleSec}|${shieldActive ? 1 : 0}|${magSec}`;
+        const boostSec = boostRemaining > 0 ? Math.ceil(boostRemaining) : 0;
+        const homSec = homingRemaining > 0 ? Math.ceil(homingRemaining) : 0;
+        const key = `${megaSec}|${appleSec}|${shieldActive ? 1 : 0}|${magSec}|${boostSec}|${homSec}|${homingPermanent ? 1 : 0}`;
         if (key !== lastPowerUpKey) {
           lastPowerUpKey = key;
           const chips = [];
@@ -137,11 +160,19 @@ export function createHud({
           if (appleSec > 0) {
             chips.push(`<div class="powerup-chip apple">🍎 金蘋果衝刺 ${appleSec}s</div>`);
           }
+          if (boostSec > 0) {
+            chips.push(`<div class="powerup-chip boost">⚡ 加速衝刺 ${boostSec}s</div>`);
+          }
           if (shieldActive) {
             chips.push('<div class="powerup-chip shield">🛡️ 鑽石護盾</div>');
           }
           if (magSec > 0) {
             chips.push(`<div class="powerup-chip magnet">🧲 寶石磁鐵 ${magSec}s</div>`);
+          }
+          if (homingPermanent) {
+            chips.push('<div class="powerup-chip homing">🚀 追蹤飛彈常駐</div>');
+          } else if (homSec > 0) {
+            chips.push(`<div class="powerup-chip homing">🚀 追蹤飛彈 ${homSec}s</div>`);
           }
           powerupBarEl.innerHTML = chips.join('');
         }
@@ -314,9 +345,127 @@ export function createHud({
     onToggleMute?.();
   }
 
+  function updateFever(ratio = 0, active = false) {
+    if (feverFillEl) {
+      const pct = Math.max(0, Math.min(100, ratio * 100));
+      feverFillEl.style.width = `${pct}%`;
+    }
+    if (feverBarEl) {
+      feverBarEl.classList.toggle('is-fever', Boolean(active));
+    }
+  }
+
+  function updateBombs(count = 0) {
+    const n = Math.max(0, Math.floor(count));
+    if (bombCountEl) {
+      bombCountEl.textContent = String(n);
+    }
+    if (bombBtnEl) {
+      bombBtnEl.disabled = n <= 0;
+      bombBtnEl.style.opacity = n <= 0 ? '0.5' : '1';
+    }
+    if (btnBombEl) {
+      btnBombEl.style.opacity = n <= 0 ? '0.45' : '1';
+    }
+  }
+
+  function renderHangar(state) {
+    if (!state) return;
+    if (walletGemsEl) {
+      walletGemsEl.textContent = String(state.totalGems ?? 0);
+    }
+    if (hangarMissionsEl && Array.isArray(state.missions)) {
+      hangarMissionsEl.innerHTML = state.missions
+        .map(
+          (m) => `
+          <div class="mission-row ${m.completed ? 'is-done' : ''}">
+            <span>${m.completed ? '✅' : '🎯'} ${m.title} (${m.progress}/${m.target})</span>
+            <span>+💎 ${m.reward}</span>
+          </div>`
+        )
+        .join('');
+    }
+    if (hangarSkinsEl) {
+      hangarSkinsEl.innerHTML = CONFIG.SKINS.map((s) => {
+        const unlocked = state.unlockedSkins.includes(s.id);
+        const equipped = state.selectedSkin === s.id;
+        const canBuy = state.totalGems >= s.cost;
+        const btnText = equipped ? '已裝備' : unlocked ? '裝備' : `💎 ${s.cost} 解鎖`;
+        const btnClass = equipped ? 'is-done' : unlocked ? 'is-equip' : '';
+        return `
+          <div class="shop-card ${equipped ? 'is-equipped' : ''}">
+            <div class="shop-card-title">${s.emoji} ${s.name}</div>
+            <div class="shop-card-desc">${s.desc}</div>
+            <button type="button" class="shop-btn ${btnClass}" data-skin-id="${s.id}" ${
+          equipped || (!unlocked && !canBuy) ? 'disabled' : ''
+        }>${btnText}</button>
+          </div>`;
+      }).join('');
+    }
+    if (hangarUpgradesEl) {
+      hangarUpgradesEl.innerHTML = CONFIG.UPGRADES.map((u) => {
+        const owned = Boolean(state.upgrades?.[u.id]);
+        const canBuy = state.totalGems >= u.cost;
+        const btnText = owned ? '已擁有' : `💎 ${u.cost} 購買`;
+        return `
+          <div class="shop-card ${owned ? 'is-equipped' : ''}">
+            <div class="shop-card-title">${u.emoji} ${u.name}</div>
+            <div class="shop-card-desc">${u.desc}</div>
+            <button type="button" class="shop-btn ${owned ? 'is-done' : ''}" data-upgrade-id="${u.id}" ${
+          owned || !canBuy ? 'disabled' : ''
+        }>${btnText}</button>
+          </div>`;
+      }).join('');
+    }
+  }
+
+  function showHangar(state) {
+    renderHangar(state);
+    if (hangarOverlayEl) hangarOverlayEl.hidden = false;
+  }
+
+  function hideHangar() {
+    if (hangarOverlayEl) hangarOverlayEl.hidden = true;
+  }
+
+  function isHangarOpen() {
+    return Boolean(hangarOverlayEl && !hangarOverlayEl.hidden);
+  }
+
   function handleAutoFireClick() {
     autofireBtnEl?.blur();
     onToggleAutoFire?.();
+  }
+
+  function handleBombClick() {
+    bombBtnEl?.blur();
+    onTriggerBomb?.();
+  }
+
+  function handleOpenHangarClick() {
+    openHangarBtnEl?.blur();
+    gameoverHangarBtnEl?.blur();
+    onOpenHangar?.();
+  }
+
+  function handleCloseHangarClick() {
+    closeHangarBtnEl?.blur();
+    hideHangar();
+    onCloseHangar?.();
+  }
+
+  function handleHangarSkinsClick(e) {
+    const btn = e.target.closest('button[data-skin-id]');
+    if (btn && !btn.disabled) {
+      onSelectSkin?.(btn.dataset.skinId);
+    }
+  }
+
+  function handleHangarUpgradesClick(e) {
+    const btn = e.target.closest('button[data-upgrade-id]');
+    if (btn && !btn.disabled) {
+      onBuyUpgrade?.(btn.dataset.upgradeId);
+    }
   }
 
   function setTouchControlsVisible(visible) {
@@ -387,6 +536,7 @@ export function createHud({
     onDown: () => onDuckChange?.(true),
     onUp: () => onDuckChange?.(false),
   });
+  bindTouchButton(btnBombEl, { onDown: () => onTriggerBomb?.() });
   bindTouchButton(btnFireEl, {
     onDown: () => onManualFireChange?.(true),
     onUp: () => onManualFireChange?.(false),
@@ -398,6 +548,12 @@ export function createHud({
   cameraResetBtnEl?.addEventListener('click', handleCameraResetClick);
   muteBtnEl?.addEventListener('click', handleMuteClick);
   autofireBtnEl?.addEventListener('click', handleAutoFireClick);
+  bombBtnEl?.addEventListener('click', handleBombClick);
+  openHangarBtnEl?.addEventListener('click', handleOpenHangarClick);
+  gameoverHangarBtnEl?.addEventListener('click', handleOpenHangarClick);
+  closeHangarBtnEl?.addEventListener('click', handleCloseHangarClick);
+  hangarSkinsEl?.addEventListener('click', handleHangarSkinsClick);
+  hangarUpgradesEl?.addEventListener('click', handleHangarUpgradesClick);
   touchToggleBtnEl?.addEventListener('click', handleTouchToggleClick);
 
   function dispose() {
@@ -409,6 +565,12 @@ export function createHud({
     cameraResetBtnEl?.removeEventListener('click', handleCameraResetClick);
     muteBtnEl?.removeEventListener('click', handleMuteClick);
     autofireBtnEl?.removeEventListener('click', handleAutoFireClick);
+    bombBtnEl?.removeEventListener('click', handleBombClick);
+    openHangarBtnEl?.removeEventListener('click', handleOpenHangarClick);
+    gameoverHangarBtnEl?.removeEventListener('click', handleOpenHangarClick);
+    closeHangarBtnEl?.removeEventListener('click', handleCloseHangarClick);
+    hangarSkinsEl?.removeEventListener('click', handleHangarSkinsClick);
+    hangarUpgradesEl?.removeEventListener('click', handleHangarUpgradesClick);
     touchToggleBtnEl?.removeEventListener('click', handleTouchToggleClick);
     for (const cleanup of touchCleanup) cleanup();
   }
@@ -418,6 +580,12 @@ export function createHud({
     setCameraLabel,
     updateWeapon,
     updateBoss,
+    updateFever,
+    updateBombs,
+    renderHangar,
+    showHangar,
+    hideHangar,
+    isHangarOpen,
     setTouchControlsVisible,
     setMuted,
     showCallout,
