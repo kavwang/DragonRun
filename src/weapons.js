@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { boxesOverlap } from './collision.js';
-import { createEnemyBulletModel } from './voxelModels.js';
+import { createEnemyBulletModel, createMissileModel, createBombShockwaveModel } from './voxelModels.js';
 
 const PLAYER_POOL_SIZE = 72;
 const ENEMY_POOL_SIZE = 42;
+const MISSILE_POOL_SIZE = 16;
 
 export function createWeaponSystem(scene, textures) {
   const group = new THREE.Group();
@@ -15,8 +16,14 @@ export function createWeaponSystem(scene, textures) {
 
   const playerPool = [];
   const enemyPool = [];
+  const missilePool = [];
   const activePlayer = [];
   const activeEnemy = [];
+  const activeMissiles = [];
+
+  const shockwave = createBombShockwaveModel();
+  group.add(shockwave.mesh);
+  let shockwaveTimer = 0;
 
   const bulletBoxScratch = {
     minX: 0,
@@ -77,6 +84,23 @@ export function createWeaponSystem(scene, textures) {
       size: 0.52,
       age: 0,
       maxAge: 5.5,
+    });
+  }
+
+  for (let i = 0; i < MISSILE_POOL_SIZE; i += 1) {
+    const mesh = createMissileModel();
+    mesh.visible = false;
+    group.add(mesh);
+    missilePool.push({
+      mesh,
+      x: 0,
+      y: 1.2,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: -36,
+      age: 0,
+      maxAge: 3.0,
     });
   }
 
@@ -359,6 +383,35 @@ export function createWeaponSystem(scene, textures) {
     return true;
   }
 
+  function fireHomingMissiles({ x = 0, y = 0, z = CONFIG.PLAYER_Z } = {}) {
+    let fired = 0;
+    for (const side of [-1, 1]) {
+      if (missilePool.length === 0) break;
+      const m = missilePool.pop();
+      m.x = x + side * 0.9;
+      m.y = y + 1.35;
+      m.z = z - 0.6;
+      m.vx = side * 12;
+      m.vy = 4.5;
+      m.vz = -28;
+      m.age = 0;
+      m.maxAge = 2.8;
+      m.mesh.position.set(m.x, m.y, m.z);
+      m.mesh.visible = true;
+      activeMissiles.push(m);
+      fired += 1;
+    }
+    return fired > 0;
+  }
+
+  function triggerBombShockwave(x = 0, z = CONFIG.PLAYER_Z) {
+    shockwave.mesh.position.set(x, 0.45, z);
+    shockwave.mesh.scale.setScalar(1);
+    shockwave.mat.opacity = 0.92;
+    shockwave.mesh.visible = true;
+    shockwaveTimer = 0.65;
+  }
+
   function update(
     dt,
     {
@@ -463,6 +516,102 @@ export function createWeaponSystem(scene, textures) {
       }
     }
 
+    // Update homing missiles (lock onto Boss or nearest Supply Drone)
+    for (let i = activeMissiles.length - 1; i >= 0; i -= 1) {
+      const m = activeMissiles[i];
+      m.age += safeDt;
+      if (m.age >= m.maxAge || m.z < CONFIG.SPAWN_Z - 12) {
+        m.mesh.visible = false;
+        missilePool.push(m);
+        const last = activeMissiles.length - 1;
+        if (i !== last) activeMissiles[i] = activeMissiles[last];
+        activeMissiles.pop();
+        continue;
+      }
+
+      // Acquire nearest target
+      let tx = m.x;
+      let ty = m.y;
+      let tz = m.z - 25;
+      let targetKind = null;
+      let targetDrone = null;
+
+      if (bossActive && bossBox) {
+        tx = (bossBox.minX + bossBox.maxX) * 0.5;
+        ty = (bossBox.minY + bossBox.maxY) * 0.5;
+        tz = (bossBox.minZ + bossBox.maxZ) * 0.5;
+        targetKind = 'boss';
+      } else if (drones.length > 0) {
+        let bestDist = Infinity;
+        for (let d = 0; d < drones.length; d += 1) {
+          const dr = drones[d];
+          const dist = Math.hypot(dr.x - m.x, dr.z - m.z);
+          if (dist < bestDist) {
+            bestDist = dist;
+            tx = dr.x;
+            ty = dr.y;
+            tz = dr.z;
+            targetDrone = dr;
+            targetKind = 'drone';
+          }
+        }
+      }
+
+      const dx = tx - m.x;
+      const dy = ty - m.y;
+      const dz = tz - m.z;
+      const len = Math.max(0.01, Math.hypot(dx, dy, dz));
+      const speed = 50;
+      const turn = 1 - Math.exp(-7.5 * safeDt);
+      m.vx += ((dx / len) * speed - m.vx) * turn;
+      m.vy += ((dy / len) * speed - m.vy) * turn;
+      m.vz += ((dz / len) * speed - m.vz) * turn;
+
+      m.x += m.vx * safeDt;
+      m.y += m.vy * safeDt;
+      m.z += m.vz * safeDt;
+      m.mesh.position.set(m.x, m.y, m.z);
+      m.mesh.rotation.y = Math.atan2(-m.vx, -m.vz);
+
+      bulletBoxScratch.minX = m.x - 0.65;
+      bulletBoxScratch.maxX = m.x + 0.65;
+      bulletBoxScratch.minY = m.y - 0.65;
+      bulletBoxScratch.maxY = m.y + 0.65;
+      bulletBoxScratch.minZ = m.z - 0.9;
+      bulletBoxScratch.maxZ = m.z + 0.9;
+
+      let hit = false;
+      if (targetKind === 'boss' && bossBox && boxesOverlap(bulletBoxScratch, bossBox)) {
+        onHitBoss?.(CONFIG.HOMING_DAMAGE, { x: m.x, y: m.y, z: m.z });
+        hit = true;
+      } else if (targetKind === 'drone' && targetDrone) {
+        targetDrone.getHitbox(targetBoxScratch);
+        if (boxesOverlap(bulletBoxScratch, targetBoxScratch)) {
+          onHitDrone?.(targetDrone, CONFIG.HOMING_DAMAGE, { x: m.x, y: m.y, z: m.z });
+          hit = true;
+        }
+      }
+
+      if (hit) {
+        m.mesh.visible = false;
+        missilePool.push(m);
+        const last = activeMissiles.length - 1;
+        if (i !== last) activeMissiles[i] = activeMissiles[last];
+        activeMissiles.pop();
+      }
+    }
+
+    // Update Mega Bomb 3D shockwave ring
+    if (shockwaveTimer > 0) {
+      shockwaveTimer = Math.max(0, shockwaveTimer - safeDt);
+      const t = 1 - shockwaveTimer / 0.65;
+      shockwave.mesh.scale.setScalar(1 + t * 38);
+      shockwave.mat.opacity = Math.max(0, (1 - t) * 0.9);
+      if (shockwaveTimer <= 0) {
+        shockwave.mesh.visible = false;
+      }
+    }
+
     // Update enemy spiky hazard fireballs
     for (let i = activeEnemy.length - 1; i >= 0; i -= 1) {
       const b = activeEnemy[i];
@@ -517,6 +666,7 @@ export function createWeaponSystem(scene, textures) {
     return Object.freeze({
       player: activePlayer.length,
       enemy: activeEnemy.length,
+      missiles: activeMissiles.length,
     });
   }
 
@@ -524,6 +674,13 @@ export function createWeaponSystem(scene, textures) {
     for (let i = activePlayer.length - 1; i >= 0; i -= 1) {
       releasePlayerBullet(i);
     }
+    for (let i = activeMissiles.length - 1; i >= 0; i -= 1) {
+      activeMissiles[i].mesh.visible = false;
+      missilePool.push(activeMissiles[i]);
+    }
+    activeMissiles.length = 0;
+    shockwaveTimer = 0;
+    shockwave.mesh.visible = false;
     clearEnemyBullets();
   }
 
@@ -542,6 +699,8 @@ export function createWeaponSystem(scene, textures) {
   return {
     firePlayerWeapon,
     fireEnemyBullet,
+    fireHomingMissiles,
+    triggerBombShockwave,
     update,
     clearEnemyBullets,
     getCounts,

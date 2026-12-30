@@ -6,6 +6,9 @@ import {
   createPipeModel,
   createQuestionBlockModel,
   createSupplyDroneModel,
+  createRampModel,
+  createBoostPadModel,
+  createBoulderModel,
 } from './voxelModels.js';
 
 const CACTUS_HITBOX_SPECS = [
@@ -53,10 +56,15 @@ export function createObstacleManager(scene, textures) {
   const pipePool = [];
   const qblockPool = [];
   const dronePool = [];
+  const rampPool = [];
+  const boostPool = [];
+  const boulderPool = [];
   const allPteros = [];
   const activeEntries = [];
   const activeQBlocks = [];
   const activeDrones = [];
+  const activeRamps = [];
+  const activeBoosts = [];
   const laneScratch = [-1, 0, 1];
 
   let nextId = 1;
@@ -68,6 +76,7 @@ export function createObstacleManager(scene, textures) {
   let lastPowerUpWave = 0;
   let lastQBlockWave = 0;
   let lastDroneWave = 0;
+  let lastTerrainWave = 0;
   let pteroFireCooldown = 1.8;
 
   function createEntryRecord({ type, variant, mesh, model, hitboxSpec }) {
@@ -127,7 +136,12 @@ export function createObstacleManager(scene, textures) {
       },
       getHitbox(outBox = {}) {
         const spec = entry.hitboxSpec;
-        if (entry.type === 'pterosaur') {
+        if (entry.type === 'boulder') {
+          entry.x = Math.sin(safeElapsed * CONFIG.BOULDER_SWAY_SPEED + entry.swayPhase) * CONFIG.LANE_WIDTH;
+          entry.lane = Math.max(-1, Math.min(1, Math.round(entry.x / CONFIG.LANE_WIDTH)));
+          entry.mesh.position.x = entry.x;
+          entry.model.spinMesh.rotation.x += safeDt * 6.5;
+        } else if (entry.type === 'pterosaur') {
           const yOffset = entry.y - BASE_PTERO_Y;
           outBox.minX = entry.x - spec.halfWidth;
           outBox.maxX = entry.x + spec.halfWidth;
@@ -298,8 +312,81 @@ export function createObstacleManager(scene, textures) {
   for (let i = 0; i < 6; i += 1) {
     qblockPool.push(createPooledQBlock());
   }
+  function createPooledBoulder() {
+    const model = createBoulderModel(textures);
+    model.group.visible = false;
+    obstacleGroup.add(model.group);
+    const rec = createEntryRecord({
+      type: 'boulder',
+      variant: 0,
+      mesh: model.group,
+      model,
+      hitboxSpec: CONFIG.HITBOX.BOULDER,
+    });
+    rec.baseX = 0;
+    rec.swayPhase = 0;
+    return rec;
+  }
+
+  function createPooledRamp() {
+    const mesh = createRampModel();
+    mesh.visible = false;
+    obstacleGroup.add(mesh);
+    const r = { id: 0, lane: 0, x: 0, z: CONFIG.SPAWN_Z, used: false, mesh, api: null };
+    r.api = {
+      get id() { return r.id; },
+      get lane() { return r.lane; },
+      get x() { return r.x; },
+      get z() { return r.z; },
+      get used() { return r.used; },
+      set used(v) { r.used = Boolean(v); },
+      getHitbox(outBox = {}) {
+        const s = CONFIG.HITBOX.RAMP;
+        outBox.minX = r.x - s.halfWidth;
+        outBox.maxX = r.x + s.halfWidth;
+        outBox.minY = s.minY;
+        outBox.maxY = s.maxY;
+        outBox.minZ = r.z - s.halfDepth;
+        outBox.maxZ = r.z + s.halfDepth;
+        return outBox;
+      },
+    };
+    return r;
+  }
+
+  function createPooledBoostPad() {
+    const mesh = createBoostPadModel();
+    mesh.visible = false;
+    obstacleGroup.add(mesh);
+    const p = { id: 0, lane: 0, x: 0, z: CONFIG.SPAWN_Z, used: false, mesh, api: null };
+    p.api = {
+      get id() { return p.id; },
+      get lane() { return p.lane; },
+      get x() { return p.x; },
+      get z() { return p.z; },
+      get used() { return p.used; },
+      set used(v) { p.used = Boolean(v); },
+      getHitbox(outBox = {}) {
+        const s = CONFIG.HITBOX.BOOST_PAD;
+        outBox.minX = p.x - s.halfWidth;
+        outBox.maxX = p.x + s.halfWidth;
+        outBox.minY = s.minY;
+        outBox.maxY = s.maxY;
+        outBox.minZ = p.z - s.halfDepth;
+        outBox.maxZ = p.z + s.halfDepth;
+        return outBox;
+      },
+    };
+    return p;
+  }
+
   for (let i = 0; i < 4; i += 1) {
     dronePool.push(createPooledDrone());
+  }
+  for (let i = 0; i < 4; i += 1) {
+    boulderPool.push(createPooledBoulder());
+    rampPool.push(createPooledRamp());
+    boostPool.push(createPooledBoostPad());
   }
 
   function acquireCactus(variant) {
@@ -339,6 +426,8 @@ export function createObstacleManager(scene, textures) {
       pteroPool.push(entry);
     } else if (entry.type === 'pipe') {
       pipePool.push(entry);
+    } else if (entry.type === 'boulder') {
+      boulderPool.push(entry);
     } else {
       cactusPools[entry.variant].push(entry);
     }
@@ -378,6 +467,58 @@ export function createObstacleManager(scene, textures) {
     dr.mesh.visible = true;
     activeDrones.push(dr);
     return dr;
+  }
+
+  function spawnRamp(lane, zPos, collectibles) {
+    const r = rampPool.length > 0 ? rampPool.pop() : createPooledRamp();
+    r.id = nextId;
+    nextId += 1;
+    r.lane = lane;
+    r.x = laneToX(lane);
+    r.z = zPos;
+    r.used = false;
+    r.mesh.position.set(r.x, 0, r.z);
+    r.mesh.visible = true;
+    activeRamps.push(r);
+    if (collectibles) {
+      collectibles.spawnGem(lane, 3.6, zPos - 5.5);
+      collectibles.spawnGem(lane, 4.4, zPos - 9.0);
+      collectibles.spawnGem(lane, 3.8, zPos - 12.5);
+    }
+    return r;
+  }
+
+  function spawnBoostPad(lane, zPos) {
+    const p = boostPool.length > 0 ? boostPool.pop() : createPooledBoostPad();
+    p.id = nextId;
+    nextId += 1;
+    p.lane = lane;
+    p.x = laneToX(lane);
+    p.z = zPos;
+    p.used = false;
+    p.mesh.position.set(p.x, 0, p.z);
+    p.mesh.visible = true;
+    activeBoosts.push(p);
+    return p;
+  }
+
+  function spawnBoulder(zPos) {
+    const entry = boulderPool.length > 0 ? boulderPool.pop() : createPooledBoulder();
+    entry.id = nextId;
+    nextId += 1;
+    entry.lane = 0;
+    entry.baseX = 0;
+    entry.x = 0;
+    entry.y = 0;
+    entry.z = zPos;
+    entry.prevZ = zPos;
+    entry.swayPhase = Math.random() * Math.PI * 2;
+    entry.active = true;
+    entry.nearMissChecked = false;
+    entry.mesh.position.set(0, 0, zPos);
+    entry.mesh.visible = true;
+    activeEntries.push(entry);
+    return entry;
   }
 
   function spawnObstacle(
@@ -455,10 +596,18 @@ export function createObstacleManager(scene, textures) {
     }
   }
 
-  function spawnWave(animElapsed, collectibles, bossActive = false) {
+  function spawnWave(animElapsed, collectibles, bossActive = false, feverActive = false) {
     waveCount += 1;
     shuffleLanes(laneScratch);
     const spawnZ = CONFIG.SPAWN_Z;
+
+    // During FEVER Coin Rush, spawn zero lethal obstacles — only fun ramps & boost pads!
+    if (feverActive) {
+      if (waveCount % 2 === 0) {
+        spawnBoostPad(laneScratch[0], spawnZ);
+      }
+      return;
+    }
 
     // During boss fight keep waves light & readable (1 obstacle + helpful ? blocks / capsules)
     if (bossActive) {
@@ -558,6 +707,17 @@ export function createObstacleManager(scene, textures) {
       spawnDrone(laneScratch[1], spawnZ - 8);
       lastDroneWave = waveCount;
     }
+    if (waveCount >= 2 && waveCount - lastTerrainWave >= 3) {
+      lastTerrainWave = waveCount;
+      const tRoll = Math.random();
+      if (tRoll < 0.42) {
+        spawnRamp(freeLane, spawnZ - 5, collectibles);
+      } else if (tRoll < 0.78) {
+        spawnBoostPad(freeLane, spawnZ - 4);
+      } else {
+        spawnBoulder(spawnZ - 9);
+      }
+    }
     maybeSpawnPowerUp(collectibles, freeLane, spawnZ);
   }
 
@@ -566,7 +726,7 @@ export function createObstacleManager(scene, textures) {
     speed = CONFIG.BASE_SPEED,
     runElapsed = 0,
     collectibles = null,
-    { weapons = null, bossActive = false } = {}
+    { weapons = null, bossActive = false, feverActive = false, meteorActive = false } = {}
   ) {
     const safeDt = Math.max(0, Number.isFinite(dt) ? dt : 0);
     const safeSpeed = Math.max(0, Number.isFinite(speed) ? speed : CONFIG.BASE_SPEED);
@@ -596,7 +756,12 @@ export function createObstacleManager(scene, textures) {
         activeEntries.pop();
       } else {
         entry.mesh.position.z = entry.z;
-        if (entry.type === 'pterosaur') {
+        if (entry.type === 'boulder') {
+          entry.x = Math.sin(safeElapsed * CONFIG.BOULDER_SWAY_SPEED + entry.swayPhase) * CONFIG.LANE_WIDTH;
+          entry.lane = Math.max(-1, Math.min(1, Math.round(entry.x / CONFIG.LANE_WIDTH)));
+          entry.mesh.position.x = entry.x;
+          entry.model.spinMesh.rotation.x += safeDt * 6.5;
+        } else if (entry.type === 'pterosaur') {
           entry.model.updateAnimation(safeElapsed + entry.phaseOffset);
           // Occasional Raiden-style fireball from approaching pterosaurs
           if (
@@ -663,11 +828,41 @@ export function createObstacleManager(scene, textures) {
       }
     }
 
+    // Update Jump Ramps & Boost Pads
+    for (let i = activeRamps.length - 1; i >= 0; i -= 1) {
+      const r = activeRamps[i];
+      r.z += dz;
+      if (r.z > CONFIG.DESPAWN_Z) {
+        r.mesh.visible = false;
+        rampPool.push(r);
+        const last = activeRamps.length - 1;
+        if (i !== last) activeRamps[i] = activeRamps[last];
+        activeRamps.pop();
+      } else {
+        r.mesh.position.z = r.z;
+      }
+    }
+
+    for (let i = activeBoosts.length - 1; i >= 0; i -= 1) {
+      const p = activeBoosts[i];
+      p.z += dz;
+      if (p.z > CONFIG.DESPAWN_Z) {
+        p.mesh.visible = false;
+        boostPool.push(p);
+        const last = activeBoosts.length - 1;
+        if (i !== last) activeBoosts[i] = activeBoosts[last];
+        activeBoosts.pop();
+      } else {
+        p.mesh.position.z = p.z;
+      }
+    }
+
     distanceSinceLastWave += dz;
     if (waveCount === 0 || distanceSinceLastWave >= nextWaveGap) {
-      spawnWave(safeElapsed, collectibles, bossActive);
+      spawnWave(safeElapsed, collectibles, bossActive, feverActive);
       distanceSinceLastWave = 0;
-      nextWaveGap = computeWaveGap(safeSpeed, bossActive);
+      const baseGap = computeWaveGap(safeSpeed, bossActive);
+      nextWaveGap = meteorActive ? baseGap * 1.4 : baseGap;
     }
   }
 
@@ -804,6 +999,22 @@ export function createObstacleManager(scene, textures) {
     return result;
   }
 
+  function clearAllLethal() {
+    const removed = [];
+    for (let i = activeEntries.length - 1; i >= 0; i -= 1) {
+      removed.push(removeActiveAt(i));
+    }
+    return removed;
+  }
+
+  function getRamps() {
+    return activeRamps.map((r) => r.api);
+  }
+
+  function getBoostPads() {
+    return activeBoosts.map((p) => p.api);
+  }
+
   function reset() {
     for (let i = activeEntries.length - 1; i >= 0; i -= 1) {
       releaseEntry(activeEntries[i]);
@@ -817,6 +1028,16 @@ export function createObstacleManager(scene, textures) {
       releaseDrone(activeDrones[i]);
     }
     activeDrones.length = 0;
+    for (let i = activeRamps.length - 1; i >= 0; i -= 1) {
+      activeRamps[i].mesh.visible = false;
+      rampPool.push(activeRamps[i]);
+    }
+    activeRamps.length = 0;
+    for (let i = activeBoosts.length - 1; i >= 0; i -= 1) {
+      activeBoosts[i].mesh.visible = false;
+      boostPool.push(activeBoosts[i]);
+    }
+    activeBoosts.length = 0;
     nextId = 1;
     waveCount = 0;
     pterosaurSpawnedThisRun = false;
@@ -825,12 +1046,14 @@ export function createObstacleManager(scene, textures) {
     lastPowerUpWave = 0;
     lastQBlockWave = 0;
     lastDroneWave = 0;
+    lastTerrainWave = 0;
     pteroFireCooldown = 1.8;
   }
 
   return {
     update,
     smashById,
+    clearAllLethal,
     damageById,
     damageDroneById,
     bumpQuestionBlock,
@@ -838,6 +1061,8 @@ export function createObstacleManager(scene, textures) {
     getActive,
     getQuestionBlocks,
     getDrones,
+    getRamps,
+    getBoostPads,
     reset,
   };
 }
