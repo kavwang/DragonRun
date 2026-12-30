@@ -74,13 +74,16 @@ export const CONFIG = deepFreeze({
     pterosaur: 50,
   },
 
-  // Raiden Pterosaur King Boss
-  BOSS_SCORE_STEP: 700,
+  // Raiden Pterosaur King Boss & Supply Drone
+  BOSS_SCORE_STEP: 500,
   BOSS_BASE_HP: 42,
   BOSS_HP_SCALE: 14,
   BOSS_REWARD_SCORE: 500,
   BOSS_MAX_DURATION_SEC: 38,
   BOSS_FIGHT_Z: -34,
+  DRONE_HP: 3,
+  DRONE_SCORE: 100,
+  DRONE_Y: 3.15,
 
   // Jump, gravity & lane responsiveness
   JUMP_VELOCITY: 16.5,
@@ -101,6 +104,7 @@ export const CONFIG = deepFreeze({
     PTEROSAUR: { halfWidth: 0.80, minY: 1.25, maxY: 2.05, halfDepth: 0.55 },
     PIPE: { halfWidth: 0.56, minY: 0, maxY: 1.72, halfDepth: 0.56 },
     QUESTION_BLOCK: { halfWidth: 0.65, halfHeight: 0.65, halfDepth: 0.65 },
+    DRONE: { halfWidth: 1.05, halfHeight: 0.72, halfDepth: 1.05 },
     GEM: { halfWidth: 0.72, halfHeight: 0.72, halfDepth: 0.78 },
     POWERUP: { halfWidth: 0.82, halfHeight: 0.82, halfDepth: 0.85 },
   },

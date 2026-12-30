@@ -5,6 +5,7 @@ import {
   createPterosaurModel,
   createPipeModel,
   createQuestionBlockModel,
+  createSupplyDroneModel,
 } from './voxelModels.js';
 
 const CACTUS_HITBOX_SPECS = [
@@ -51,9 +52,11 @@ export function createObstacleManager(scene, textures) {
   const pteroPool = [];
   const pipePool = [];
   const qblockPool = [];
+  const dronePool = [];
   const allPteros = [];
   const activeEntries = [];
   const activeQBlocks = [];
+  const activeDrones = [];
   const laneScratch = [-1, 0, 1];
 
   let nextId = 1;
@@ -64,6 +67,7 @@ export function createObstacleManager(scene, textures) {
   let nightGlowFactor = 0;
   let lastPowerUpWave = 0;
   let lastQBlockWave = 0;
+  let lastDroneWave = 0;
   let pteroFireCooldown = 1.8;
 
   function createEntryRecord({ type, variant, mesh, model, hitboxSpec }) {
@@ -254,8 +258,48 @@ export function createObstacleManager(scene, textures) {
   for (let i = 0; i < 6; i += 1) {
     pipePool.push(createPooledPipe());
   }
+  function createPooledDrone() {
+    const model = createSupplyDroneModel(textures);
+    model.group.visible = false;
+    obstacleGroup.add(model.group);
+    const dr = {
+      id: 0,
+      lane: 0,
+      x: 0,
+      y: CONFIG.DRONE_Y,
+      z: CONFIG.SPAWN_Z,
+      hp: CONFIG.DRONE_HP,
+      hitFlash: 0,
+      model,
+      mesh: model.group,
+      api: null,
+    };
+    dr.api = {
+      get id() { return dr.id; },
+      get lane() { return dr.lane; },
+      get x() { return dr.x; },
+      get y() { return dr.y; },
+      get z() { return dr.z; },
+      get hp() { return dr.hp; },
+      getHitbox(outBox = {}) {
+        const s = CONFIG.HITBOX.DRONE;
+        outBox.minX = dr.x - s.halfWidth;
+        outBox.maxX = dr.x + s.halfWidth;
+        outBox.minY = dr.y - s.halfHeight;
+        outBox.maxY = dr.y + s.halfHeight;
+        outBox.minZ = dr.z - s.halfDepth;
+        outBox.maxZ = dr.z + s.halfDepth;
+        return outBox;
+      },
+    };
+    return dr;
+  }
+
   for (let i = 0; i < 6; i += 1) {
     qblockPool.push(createPooledQBlock());
+  }
+  for (let i = 0; i < 4; i += 1) {
+    dronePool.push(createPooledDrone());
   }
 
   function acquireCactus(variant) {
@@ -307,6 +351,33 @@ export function createObstacleManager(scene, textures) {
     qb.model.setBounce(0);
     qb.mesh.visible = false;
     qblockPool.push(qb);
+  }
+
+  function acquireDrone() {
+    return dronePool.length > 0 ? dronePool.pop() : createPooledDrone();
+  }
+
+  function releaseDrone(dr) {
+    dr.hitFlash = 0;
+    dr.model.updateAnimation(0, 0);
+    dr.mesh.visible = false;
+    dronePool.push(dr);
+  }
+
+  function spawnDrone(lane, zPos) {
+    const dr = acquireDrone();
+    dr.id = nextId;
+    nextId += 1;
+    dr.lane = lane;
+    dr.x = laneToX(lane);
+    dr.y = CONFIG.DRONE_Y;
+    dr.z = zPos;
+    dr.hp = CONFIG.DRONE_HP;
+    dr.hitFlash = 0;
+    dr.mesh.position.set(dr.x, dr.y, dr.z);
+    dr.mesh.visible = true;
+    activeDrones.push(dr);
+    return dr;
   }
 
   function spawnObstacle(
@@ -483,6 +554,10 @@ export function createObstacleManager(scene, textures) {
     } else if (waveCount >= 2 && Math.random() < 0.42) {
       collectibles?.spawnGemLine?.(freeLane, spawnZ - 4, 1.05, 3, 2.6);
     }
+    if (waveCount >= 2 && waveCount - lastDroneWave >= 4) {
+      spawnDrone(laneScratch[1], spawnZ - 8);
+      lastDroneWave = waveCount;
+    }
     maybeSpawnPowerUp(collectibles, freeLane, spawnZ);
   }
 
@@ -540,8 +615,8 @@ export function createObstacleManager(scene, textures) {
               yPos: 1.08,
               z: entry.z + 1.2,
               vz: Math.max(CONFIG.ENEMY_BULLET_SPEED, safeSpeed * 1.18),
-              color: 0xf43f5e,
-              size: 0.44,
+              color: 0xff1e42,
+              size: 0.56,
             });
           }
         }
@@ -566,6 +641,25 @@ export function createObstacleManager(scene, textures) {
         activeQBlocks.pop();
       } else {
         qb.mesh.position.z = qb.z;
+      }
+    }
+
+    // Update overhead Raiden Supply Drones (non-lethal shootable bonus carriers)
+    for (let i = activeDrones.length - 1; i >= 0; i -= 1) {
+      const dr = activeDrones[i];
+      dr.z += dz * 0.78;
+      if (dr.hitFlash > 0) {
+        dr.hitFlash = Math.max(0, dr.hitFlash - safeDt * 7.5);
+      }
+      if (dr.z > CONFIG.DESPAWN_Z) {
+        releaseDrone(dr);
+        const lastIdx = activeDrones.length - 1;
+        if (i !== lastIdx) activeDrones[i] = activeDrones[lastIdx];
+        activeDrones.pop();
+      } else {
+        dr.y = CONFIG.DRONE_Y + Math.sin(safeElapsed * 3.4 + dr.id) * 0.18;
+        dr.mesh.position.set(dr.x, dr.y, dr.z);
+        dr.model.updateAnimation(safeElapsed, dr.hitFlash);
       }
     }
 
@@ -666,6 +760,50 @@ export function createObstacleManager(scene, textures) {
     return result;
   }
 
+  function damageDroneById(id, dmg = 1) {
+    for (let i = activeDrones.length - 1; i >= 0; i -= 1) {
+      const dr = activeDrones[i];
+      if (dr.id !== id) continue;
+      dr.hp -= Math.max(0, dmg);
+      dr.hitFlash = 1.0;
+      dr.model.updateAnimation(0, 1.0);
+      if (dr.hp <= 0) {
+        const info = {
+          hit: true,
+          destroyed: true,
+          id: dr.id,
+          lane: dr.lane,
+          x: dr.x,
+          y: dr.y,
+          z: dr.z,
+        };
+        releaseDrone(dr);
+        const lastIdx = activeDrones.length - 1;
+        if (i !== lastIdx) activeDrones[i] = activeDrones[lastIdx];
+        activeDrones.pop();
+        return info;
+      }
+      return {
+        hit: true,
+        destroyed: false,
+        id: dr.id,
+        lane: dr.lane,
+        x: dr.x,
+        y: dr.y,
+        z: dr.z,
+      };
+    }
+    return { hit: false, destroyed: false };
+  }
+
+  function getDrones() {
+    const result = new Array(activeDrones.length);
+    for (let i = 0; i < activeDrones.length; i += 1) {
+      result[i] = activeDrones[i].api;
+    }
+    return result;
+  }
+
   function reset() {
     for (let i = activeEntries.length - 1; i >= 0; i -= 1) {
       releaseEntry(activeEntries[i]);
@@ -675,6 +813,10 @@ export function createObstacleManager(scene, textures) {
       releaseQBlock(activeQBlocks[i]);
     }
     activeQBlocks.length = 0;
+    for (let i = activeDrones.length - 1; i >= 0; i -= 1) {
+      releaseDrone(activeDrones[i]);
+    }
+    activeDrones.length = 0;
     nextId = 1;
     waveCount = 0;
     pterosaurSpawnedThisRun = false;
@@ -682,6 +824,7 @@ export function createObstacleManager(scene, textures) {
     nextWaveGap = 0;
     lastPowerUpWave = 0;
     lastQBlockWave = 0;
+    lastDroneWave = 0;
     pteroFireCooldown = 1.8;
   }
 
@@ -689,10 +832,12 @@ export function createObstacleManager(scene, textures) {
     update,
     smashById,
     damageById,
+    damageDroneById,
     bumpQuestionBlock,
     setNightGlow,
     getActive,
     getQuestionBlocks,
+    getDrones,
     reset,
   };
 }

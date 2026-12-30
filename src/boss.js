@@ -75,8 +75,8 @@ export function createBossManager(scene, textures) {
           yPos: 1.05,
           z: z + 2.4,
           vz: baseSpeed,
-          color: 0xf43f5e,
-          size: 0.56,
+          color: 0xff1e42,
+          size: 0.62,
         });
       }
       return;
@@ -87,25 +87,25 @@ export function createBossManager(scene, textures) {
       for (const lane of [-1, 0, 1]) {
         weapons.fireEnemyBullet({
           x: laneToX(lane),
-          yPos: 0.78,
+          yPos: 0.80,
           z: z + 2.4,
           vz: baseSpeed * 0.92,
-          color: 0xfacc15,
-          size: 0.52,
+          color: 0xff3b1f,
+          size: 0.56,
         });
       }
       return;
     }
 
-    // Aimed heavy double orb down player's current lane (switch lane!)
+    // Aimed heavy orb down player's current lane (switch lane!)
     const aimX = laneToX(playerLane);
     weapons.fireEnemyBullet({
       x: aimX,
       yPos: 1.15,
       z: z + 2.6,
       vz: baseSpeed * 1.12,
-      color: 0xf97316,
-      size: 0.72,
+      color: 0xd90429,
+      size: 0.78,
     });
   }
 

@@ -169,6 +169,24 @@ export function createParticleSystem(scene) {
     }
   }
 
+  function spawnDeflectSpark(x, y, z) {
+    for (let i = 0; i < 3; i += 1) {
+      emit({
+        x,
+        y,
+        z,
+        vx: (Math.random() - 0.5) * 5.2,
+        vy: 1.5 + Math.random() * 3.0,
+        vz: 2.5 + Math.random() * 4.0,
+        color: i === 0 ? 0xffffff : 0xfef08a,
+        scale: 0.08 + Math.random() * 0.05,
+        life: 0.16 + Math.random() * 0.08,
+        gravity: 14,
+        scrollWithWorld: false,
+      });
+    }
+  }
+
   function spawnCrashDebris(x, y, z) {
     const colors = [0x38995a, 0xc2ea9e, 0xd9a441, 0xef4444, 0xfef08a];
     for (let i = 0; i < 22; i += 1) {
@@ -249,6 +267,7 @@ export function createParticleSystem(scene) {
     spawnGemBurst,
     spawnSmashDebris,
     spawnShieldShatter,
+    spawnDeflectSpark,
     spawnCrashDebris,
     update,
     reset,

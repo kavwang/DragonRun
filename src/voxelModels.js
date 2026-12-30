@@ -596,30 +596,25 @@ export function createQuestionBlockModel(textures) {
   return { group, setUsed, setBounce };
 }
 
-export function createMegaMushroomModel() {
+export function createMegaMushroomModel(textures) {
   const group = new THREE.Group();
   const capMat = new THREE.MeshLambertMaterial({
-    color: 0xef4444,
-    emissive: 0x991b1b,
-    emissiveIntensity: 0.35,
+    map: textures?.mushroomCap ?? null,
+    color: 0xffffff,
+    emissive: 0x7f1d1d,
+    emissiveIntensity: 0.22,
   });
-  const spotMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const stemMat = new THREE.MeshLambertMaterial({ color: 0xfef3c7 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111827 });
 
   // Stem & face
-  group.add(makeBox(0.56, 0.44, 0.56, stemMat, 0, -0.22, 0));
-  group.add(makeBox(0.08, 0.14, 0.08, eyeMat, -0.14, -0.18, 0.28, { castShadow: false }));
-  group.add(makeBox(0.08, 0.14, 0.08, eyeMat, 0.14, -0.18, 0.28, { castShadow: false }));
-  // Wide Mario cap
-  group.add(makeBox(0.92, 0.48, 0.92, capMat, 0, 0.22, 0));
-  group.add(makeBox(0.68, 0.22, 0.68, capMat, 0, 0.52, 0));
-  // White pixel spots
-  group.add(makeBox(0.24, 0.24, 0.08, spotMat, 0, 0.28, 0.46, { castShadow: false }));
-  group.add(makeBox(0.24, 0.24, 0.08, spotMat, 0, 0.28, -0.46, { castShadow: false }));
-  group.add(makeBox(0.08, 0.24, 0.24, spotMat, 0.46, 0.24, 0, { castShadow: false }));
-  group.add(makeBox(0.08, 0.24, 0.24, spotMat, -0.46, 0.24, 0, { castShadow: false }));
-  group.add(makeBox(0.26, 0.08, 0.26, spotMat, 0, 0.64, 0, { castShadow: false }));
+  group.add(makeBox(0.58, 0.44, 0.58, stemMat, 0, -0.22, 0));
+  group.add(makeBox(0.08, 0.14, 0.08, eyeMat, -0.14, -0.18, 0.29, { castShadow: false }));
+  group.add(makeBox(0.08, 0.14, 0.08, eyeMat, 0.14, -0.18, 0.29, { castShadow: false }));
+  // Wide 32x32 textured Mario cap
+  group.add(makeBox(0.96, 0.50, 0.96, capMat, 0, 0.22, 0));
+  group.add(makeBox(0.72, 0.22, 0.72, capMat, 0, 0.54, 0));
+  group.scale.setScalar(1.15);
   return group;
 }
 
@@ -736,28 +731,215 @@ export function createBossModel(textures) {
   return { group, updateAnimation };
 }
 
-export function createGemModel() {
+function makeGroundRing(innerR, outerR, colorHex, opacity = 0.65) {
+  const geo = new THREE.RingGeometry(innerR, outerR, 20);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  return mesh;
+}
+
+export function createPickupBeacon(colorHex = 0x2dd4bf) {
+  const group = new THREE.Group();
+  const pillarMat = new THREE.MeshBasicMaterial({
+    color: colorHex,
+    transparent: true,
+    opacity: 0.16,
+    depthWrite: false,
+  });
+  const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.46, 3.0, 0.46), pillarMat);
+  pillar.position.set(0, 1.35, 0);
+  group.add(pillar);
+
+  const groundRing = makeGroundRing(0.58, 0.88, colorHex, 0.72);
+  group.add(groundRing);
+
+  function setColor(hex) {
+    pillarMat.color.setHex(hex);
+    groundRing.material.color.setHex(hex);
+  }
+
+  return { group, groundRing, setColor };
+}
+
+export function createEnemyBulletModel(textures) {
+  const group = new THREE.Group();
+  const coreGroup = new THREE.Group();
+  group.add(coreGroup);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    map: textures?.enemyFireball ?? null,
+    color: 0xffffff,
+  });
+  const core = makeBox(0.76, 0.76, 0.76, coreMat, 0, 0, 0, {
+    castShadow: false,
+    receiveShadow: false,
+  });
+  coreGroup.add(core);
+
+  // 6 sharp black-tipped crimson danger spikes protruding along ±X, ±Y, ±Z
+  const spikeMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+  const tipMat = new THREE.MeshBasicMaterial({ color: 0x0a0002 });
+  const dirs = [
+    [1, 0, 0], [-1, 0, 0],
+    [0, 1, 0], [0, -1, 0],
+    [0, 0, 1], [0, 0, -1],
+  ];
+  for (const [dx, dy, dz] of dirs) {
+    const base = makeBox(
+      dx ? 0.34 : 0.22,
+      dy ? 0.34 : 0.22,
+      dz ? 0.34 : 0.22,
+      spikeMat,
+      dx * 0.46,
+      dy * 0.46,
+      dz * 0.46,
+      { castShadow: false, receiveShadow: false }
+    );
+    const tip = makeBox(
+      dx ? 0.20 : 0.12,
+      dy ? 0.20 : 0.12,
+      dz ? 0.20 : 0.12,
+      tipMat,
+      dx * 0.68,
+      dy * 0.68,
+      dz * 0.68,
+      { castShadow: false, receiveShadow: false }
+    );
+    coreGroup.add(base, tip);
+  }
+
+  // Trailing glowing magma flame tail pointing toward -Z (behind motion toward +Z)
+  const tailMat1 = new THREE.MeshBasicMaterial({
+    color: 0xff3b1f,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+  const tailMat2 = new THREE.MeshBasicMaterial({
+    color: 0xff9f1c,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+  });
+  const tail1 = makeBox(0.46, 0.46, 0.92, tailMat1, 0, 0, -0.78, {
+    castShadow: false,
+    receiveShadow: false,
+  });
+  const tail2 = makeBox(0.26, 0.26, 0.85, tailMat2, 0, 0, -1.48, {
+    castShadow: false,
+    receiveShadow: false,
+  });
+  group.add(tail1, tail2);
+
+  // Pulsing neon-red danger warning ring on the track ground
+  const groundRing = makeGroundRing(0.55, 0.92, 0xff1e42, 0.78);
+  group.add(groundRing);
+
+  function setColor(hex) {
+    spikeMat.color.setHex(hex);
+    groundRing.material.color.setHex(hex);
+    tailMat1.color.setHex(hex);
+  }
+
+  return { group, coreGroup, groundRing, setColor };
+}
+
+export function createSupplyDroneModel(textures) {
+  const hullMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc });
+  const accentMat = new THREE.MeshLambertMaterial({ color: 0xef4444 });
+  const rotorMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const crateMat = new THREE.MeshLambertMaterial({
+    map: textures?.questionBlock ?? null,
+    color: 0xfef08a,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.35,
+  });
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+  const flashMats = [hullMat, accentMat, crateMat];
+
+  const group = new THREE.Group();
+  // Armored white/red carrier fuselage
+  group.add(makeBox(1.45, 0.46, 1.15, hullMat, 0, 0.22, 0));
+  group.add(makeBox(1.52, 0.16, 0.42, accentMat, 0, 0.34, 0));
+  group.add(makeBox(0.52, 0.14, 0.22, lightMat, 0, 0.22, 0.58, { castShadow: false }));
+
+  // Side rotor arms
+  group.add(makeBox(0.55, 0.14, 0.20, accentMat, -0.95, 0.26, 0));
+  group.add(makeBox(0.55, 0.14, 0.20, accentMat, 0.95, 0.26, 0));
+
+  const leftRotor = new THREE.Group();
+  leftRotor.position.set(-1.18, 0.38, 0);
+  leftRotor.add(makeBox(0.95, 0.06, 0.12, rotorMat, 0, 0, 0, { castShadow: false }));
+  leftRotor.add(makeBox(0.12, 0.06, 0.95, rotorMat, 0, 0, 0, { castShadow: false }));
+
+  const rightRotor = new THREE.Group();
+  rightRotor.position.set(1.18, 0.38, 0);
+  rightRotor.add(makeBox(0.95, 0.06, 0.12, rotorMat, 0, 0, 0, { castShadow: false }));
+  rightRotor.add(makeBox(0.12, 0.06, 0.95, rotorMat, 0, 0, 0, { castShadow: false }));
+
+  group.add(leftRotor, rightRotor);
+
+  // Hanging golden cargo crate
+  group.add(makeBox(0.12, 0.28, 0.12, rotorMat, 0, -0.05, 0, { castShadow: false }));
+  group.add(makeBox(0.76, 0.72, 0.76, crateMat, 0, -0.45, 0));
+
+  function updateAnimation(elapsedSec = 0, hitFlash = 0) {
+    leftRotor.rotation.y = elapsedSec * 18;
+    rightRotor.rotation.y = -elapsedSec * 18;
+    const f = Math.max(0, Math.min(1, hitFlash));
+    for (let i = 0; i < flashMats.length; i += 1) {
+      flashMats[i].emissive.setHex(f > 0.02 ? 0xffffff : (flashMats[i] === crateMat ? 0xca8a04 : 0x000000));
+      flashMats[i].emissiveIntensity = f > 0.02 ? f * 0.95 : (flashMats[i] === crateMat ? 0.35 : 0);
+    }
+  }
+
+  updateAnimation(0, 0);
+  return { group, updateAnimation };
+}
+
+export function createGemModel(textures) {
   const group = new THREE.Group();
   const outerMat = new THREE.MeshLambertMaterial({
-    color: 0x2dd4bf,
+    map: textures?.gemFacet ?? null,
+    color: 0xffffff,
     emissive: 0x0d9488,
-    emissiveIntensity: 0.55,
+    emissiveIntensity: 0.45,
   });
-  const coreMat = new THREE.MeshBasicMaterial({ color: 0xccfbf1 });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xf0fdfa });
 
-  const diamond = makeBox(0.42, 0.42, 0.42, outerMat, 0, 0, 0, {
+  const crystalGroup = new THREE.Group();
+  const upper = makeBox(0.46, 0.46, 0.46, outerMat, 0, 0.06, 0, {
     castShadow: true,
     receiveShadow: false,
   });
-  diamond.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+  upper.rotation.set(Math.PI / 4, Math.PI / 4, 0);
 
-  const core = makeBox(0.22, 0.22, 0.22, coreMat, 0, 0, 0, {
+  const lower = makeBox(0.32, 0.32, 0.32, outerMat, 0, -0.18, 0, {
+    castShadow: false,
+    receiveShadow: false,
+  });
+  lower.rotation.set(Math.PI / 4, Math.PI / 4, 0);
+
+  const core = makeBox(0.24, 0.24, 0.24, coreMat, 0, 0.08, 0, {
     castShadow: false,
     receiveShadow: false,
   });
   core.rotation.set(Math.PI / 4, Math.PI / 4, 0);
 
-  group.add(diamond, core);
+  crystalGroup.add(upper, lower, core);
+  group.add(crystalGroup);
+
+  const groundRing = makeGroundRing(0.32, 0.54, 0x2dd4bf, 0.62);
+  group.add(groundRing);
+  group.userData.groundRing = groundRing;
+  group.userData.spinTarget = crystalGroup;
   return group;
 }
 

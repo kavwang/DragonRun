@@ -1,17 +1,17 @@
 import * as THREE from 'three';
 import { CONFIG } from './config.js';
 import { boxesOverlap } from './collision.js';
+import { createEnemyBulletModel } from './voxelModels.js';
 
 const PLAYER_POOL_SIZE = 72;
 const ENEMY_POOL_SIZE = 42;
 
-export function createWeaponSystem(scene) {
+export function createWeaponSystem(scene, textures) {
   const group = new THREE.Group();
   scene.add(group);
 
   const vulcanGeo = new THREE.BoxGeometry(0.32, 0.32, 0.72);
   const laserGeo = new THREE.BoxGeometry(0.28, 0.30, 3.2);
-  const enemyGeo = new THREE.BoxGeometry(1, 1, 1);
 
   const playerPool = [];
   const enemyPool = [];
@@ -62,20 +62,19 @@ export function createWeaponSystem(scene) {
   }
 
   for (let i = 0; i < ENEMY_POOL_SIZE; i += 1) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
-    const mesh = new THREE.Mesh(enemyGeo, mat);
-    mesh.visible = false;
-    group.add(mesh);
+    const model = createEnemyBulletModel(textures);
+    model.group.visible = false;
+    group.add(model.group);
     enemyPool.push({
-      mesh,
-      mat,
+      model,
+      mesh: model.group,
       x: 0,
       y: 1.1,
       z: -40,
       prevZ: -40,
       vx: 0,
       vz: CONFIG.ENEMY_BULLET_SPEED,
-      size: 0.46,
+      size: 0.52,
       age: 0,
       maxAge: 5.5,
     });
@@ -193,7 +192,6 @@ export function createWeaponSystem(scene) {
           halfD: 1.7,
         });
       } else {
-        // Lv.3 triple piercing plasma beams
         spawnPlayerShot({
           x,
           y: muzzleY,
@@ -329,13 +327,13 @@ export function createWeaponSystem(scene) {
 
   function fireEnemyBullet({
     x = 0,
-    y = 1.2,
+    y = 1.15,
     yPos,
     z = -40,
     vx = 0,
     vz = CONFIG.ENEMY_BULLET_SPEED,
-    color = 0xf43f5e,
-    size = 0.46,
+    color = 0xff1e42,
+    size = 0.54,
   } = {}) {
     if (enemyPool.length === 0) {
       return false;
@@ -352,10 +350,10 @@ export function createWeaponSystem(scene) {
     b.age = 0;
     b.maxAge = 5.5;
 
-    b.mat.color.setHex(color);
+    b.model.setColor(color);
     b.mesh.position.set(x, finalY, z);
-    b.mesh.scale.setScalar(size);
-    b.mesh.rotation.set(0.4, 0.4, 0);
+    b.model.coreGroup.scale.setScalar(size / 0.52);
+    b.model.groundRing.position.y = 0.05 - finalY;
     b.mesh.visible = true;
     activeEnemy.push(b);
     return true;
@@ -365,10 +363,12 @@ export function createWeaponSystem(scene) {
     dt,
     {
       obstacles = [],
+      drones = [],
       boss = null,
       playerBox = null,
       canCrushBullets = false,
-      onHitObstacle,
+      onDeflectObstacle,
+      onHitDrone,
       onHitBoss,
       onBulletHitPlayer,
       onBulletCrushed,
@@ -405,7 +405,7 @@ export function createWeaponSystem(scene) {
 
       let consumed = false;
 
-      // Check Boss hit first
+      // 1. Check Boss hit (destructible target)
       if (bossActive && bossBox && !b.hitIds.has('BOSS')) {
         if (boxesOverlap(bulletBoxScratch, bossBox)) {
           b.hitIds.add('BOSS');
@@ -416,7 +416,30 @@ export function createWeaponSystem(scene) {
         }
       }
 
-      // Check active destructible obstacles
+      // 2. Check overhead Raiden Supply Drones (destructible bonus target)
+      if (!consumed && drones.length > 0) {
+        const prevMaxY = bulletBoxScratch.maxY;
+        // Allow shots to reach overhead supply drones cleanly
+        bulletBoxScratch.maxY = Math.max(prevMaxY, CONFIG.DRONE_Y + 0.9);
+        for (let d = 0; d < drones.length; d += 1) {
+          const drone = drones[d];
+          if (!drone || b.hitIds.has(`DRONE_${drone.id}`)) {
+            continue;
+          }
+          drone.getHitbox(targetBoxScratch);
+          if (boxesOverlap(bulletBoxScratch, targetBoxScratch)) {
+            b.hitIds.add(`DRONE_${drone.id}`);
+            onHitDrone?.(drone, b.damage, { x: b.x, y: drone.y, z: b.z });
+            if (!b.pierce) {
+              consumed = true;
+              break;
+            }
+          }
+        }
+        bulletBoxScratch.maxY = prevMaxY;
+      }
+
+      // 3. Indestructible track obstacles: deflect Vulcan shots, let piercing Laser pass through
       if (!consumed) {
         for (let j = 0; j < obstacles.length; j += 1) {
           const obs = obstacles[j];
@@ -426,7 +449,7 @@ export function createWeaponSystem(scene) {
           obs.getHitbox(targetBoxScratch);
           if (boxesOverlap(bulletBoxScratch, targetBoxScratch)) {
             b.hitIds.add(obs.id);
-            onHitObstacle?.(obs, b.damage, { x: b.x, y: b.y, z: b.z });
+            onDeflectObstacle?.(obs, { x: b.x, y: b.y, z: b.z });
             if (!b.pierce) {
               consumed = true;
               break;
@@ -440,7 +463,7 @@ export function createWeaponSystem(scene) {
       }
     }
 
-    // Update enemy bullets
+    // Update enemy spiky hazard fireballs
     for (let i = activeEnemy.length - 1; i >= 0; i -= 1) {
       const b = activeEnemy[i];
       b.age += safeDt;
@@ -454,11 +477,16 @@ export function createWeaponSystem(scene) {
       }
 
       b.mesh.position.set(b.x, b.y, b.z);
-      b.mesh.rotation.x += safeDt * 7.5;
-      b.mesh.rotation.y += safeDt * 6.0;
+      b.model.coreGroup.rotation.x += safeDt * 7.5;
+      b.model.coreGroup.rotation.y += safeDt * 6.0;
+      const pulse = 1.0 + Math.sin(b.age * 16) * 0.14;
+      b.model.coreGroup.scale.setScalar((b.size / 0.52) * pulse);
+      b.model.groundRing.position.y = 0.05 - b.y;
+      const ringPulse = 0.9 + Math.sin(b.age * 18) * 0.18;
+      b.model.groundRing.scale.setScalar(ringPulse);
 
       if (playerBox) {
-        const half = b.size * 0.42;
+        const half = b.size * 0.44;
         bulletBoxScratch.minX = b.x - half;
         bulletBoxScratch.maxX = b.x + half;
         bulletBoxScratch.minY = b.y - half;
@@ -504,12 +532,8 @@ export function createWeaponSystem(scene) {
     for (let i = 0; i < playerPool.length; i += 1) {
       playerPool[i].mat.dispose();
     }
-    for (let i = 0; i < enemyPool.length; i += 1) {
-      enemyPool[i].mat.dispose();
-    }
     vulcanGeo.dispose();
     laserGeo.dispose();
-    enemyGeo.dispose();
     if (group.parent) {
       group.parent.remove(group);
     }

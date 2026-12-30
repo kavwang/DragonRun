@@ -5,12 +5,21 @@ import {
   createPowerUpModel,
   createMegaMushroomModel,
   createRaidenCapsuleModel,
+  createPickupBeacon,
 } from './voxelModels.js';
 import { boxesOverlap } from './collision.js';
 
 const POWERUP_KINDS = ['apple', 'shield', 'magnet', 'mushroom', 'raiden'];
 
-export function createCollectibleManager(scene) {
+const BEACON_COLORS = {
+  apple: 0xfacc15,
+  shield: 0x38bdf8,
+  magnet: 0xa855f7,
+  mushroom: 0x4ade80,
+  raiden: 0xfacc15,
+};
+
+export function createCollectibleManager(scene, textures) {
   const group = new THREE.Group();
   scene.add(group);
 
@@ -35,7 +44,7 @@ export function createCollectibleManager(scene) {
   let nextId = 1;
 
   function createPooledGem() {
-    const mesh = createGemModel();
+    const mesh = createGemModel(textures);
     mesh.visible = false;
     group.add(mesh);
     return {
@@ -52,23 +61,33 @@ export function createCollectibleManager(scene) {
       flipTimer: 0,
       magnetized: false,
       mesh,
+      spinMesh: mesh.userData.spinTarget ?? mesh,
+      groundRing: mesh.userData.groundRing ?? null,
+      beacon: null,
       model: null,
     };
   }
 
   function createPooledPowerUp(kind) {
-    let mesh;
+    const wrapper = new THREE.Group();
+    let inner;
     let model = null;
     if (kind === 'mushroom') {
-      mesh = createMegaMushroomModel();
+      inner = createMegaMushroomModel(textures);
     } else if (kind === 'raiden') {
       model = createRaidenCapsuleModel();
-      mesh = model.group;
+      inner = model.group;
     } else {
-      mesh = createPowerUpModel(kind);
+      inner = createPowerUpModel(kind);
     }
-    mesh.visible = false;
-    group.add(mesh);
+    inner.scale.multiplyScalar(1.18);
+    wrapper.add(inner);
+
+    const beacon = createPickupBeacon(BEACON_COLORS[kind] ?? 0x2dd4bf);
+    wrapper.add(beacon.group);
+
+    wrapper.visible = false;
+    group.add(wrapper);
     return {
       id: 0,
       category: 'powerup',
@@ -82,7 +101,10 @@ export function createCollectibleManager(scene) {
       phase: 0,
       flipTimer: 0,
       magnetized: false,
-      mesh,
+      mesh: wrapper,
+      spinMesh: inner,
+      groundRing: beacon.groundRing,
+      beacon,
       model,
     };
   }
@@ -119,6 +141,9 @@ export function createCollectibleManager(scene) {
     entry.flipTimer = 0;
     entry.magnetized = false;
     entry.mesh.position.set(entry.x, entry.y, entry.z);
+    if (entry.groundRing) {
+      entry.groundRing.position.y = 0.05 - entry.y;
+    }
     entry.mesh.visible = true;
     activeEntries.push(entry);
     return entry;
@@ -158,10 +183,14 @@ export function createCollectibleManager(scene) {
     if (safeKind === 'raiden') {
       entry.weaponType = initialWeaponType || (Math.random() < 0.5 ? 'vulcan' : 'laser');
       entry.model?.setWeaponType?.(entry.weaponType);
+      entry.beacon?.setColor?.(entry.weaponType === 'laser' ? 0x38bdf8 : 0xfacc15);
     } else {
       entry.weaponType = null;
     }
     entry.mesh.position.set(entry.x, entry.y, entry.z);
+    if (entry.groundRing) {
+      entry.groundRing.position.y = 0.05 - entry.y;
+    }
     entry.mesh.visible = true;
     activeEntries.push(entry);
     return entry;
@@ -189,13 +218,14 @@ export function createCollectibleManager(scene) {
       const entry = activeEntries[i];
       entry.z += dz;
 
-      // Flip Raiden weapon capsule between red vulcan and blue laser
+      // Flip Raiden weapon capsule between vulcan & laser
       if (entry.kind === 'raiden') {
         entry.flipTimer += safeDt;
         if (entry.flipTimer >= CONFIG.CAPSULE_FLIP_SEC) {
           entry.flipTimer = 0;
           entry.weaponType = entry.weaponType === 'vulcan' ? 'laser' : 'vulcan';
           entry.model?.setWeaponType?.(entry.weaponType);
+          entry.beacon?.setColor?.(entry.weaponType === 'laser' ? 0x38bdf8 : 0xfacc15);
         }
       }
 
@@ -222,7 +252,10 @@ export function createCollectibleManager(scene) {
       const bob = Math.sin(runElapsed * 3.8 + entry.phase) * 0.14;
       entry.y = entry.baseY + bob;
       entry.mesh.position.set(entry.x, entry.y, entry.z);
-      entry.mesh.rotation.y = runElapsed * (entry.category === 'gem' ? 2.8 : 2.1) + entry.phase;
+      entry.spinMesh.rotation.y = runElapsed * (entry.category === 'gem' ? 2.8 : 2.1) + entry.phase;
+      if (entry.groundRing) {
+        entry.groundRing.position.y = 0.05 - entry.y;
+      }
 
       const spec = entry.category === 'gem' ? CONFIG.HITBOX.GEM : CONFIG.HITBOX.POWERUP;
       itemBoxScratch.minX = entry.x - spec.halfWidth;

@@ -52,8 +52,8 @@ export function createGame({ container, hud, onGameOver } = {}) {
   const track = createTrack(sceneCtx.scene, textures);
   const particles = createParticleSystem(sceneCtx.scene);
   const biomes = createBiomeController(sceneCtx, track);
-  const collectibles = createCollectibleManager(sceneCtx.scene);
-  const weapons = createWeaponSystem(sceneCtx.scene);
+  const collectibles = createCollectibleManager(sceneCtx.scene, textures);
+  const weapons = createWeaponSystem(sceneCtx.scene, textures);
   const boss = createBossManager(sceneCtx.scene, textures);
 
   const player = createPlayer(sceneCtx.scene, textures, {
@@ -562,20 +562,31 @@ export function createGame({ container, hud, onGameOver } = {}) {
       const canCrush = appleRemaining > 0 || megaRemaining > 0;
       weapons.update(dt, {
         obstacles: obstacles.getActive(),
+        drones: obstacles.getDrones(),
         boss,
         playerBox: playerBoxScratch,
         canCrushBullets: canCrush,
-        onHitObstacle: (obs, dmg, pos) => {
-          const res = obstacles.damageById(obs.id, dmg);
+        onDeflectObstacle: (obs, pos) => {
+          particles.spawnDeflectSpark(pos.x, pos.y, pos.z);
+        },
+        onHitDrone: (drone, dmg, pos) => {
+          const res = obstacles.damageDroneById(drone.id, dmg);
           if (res.destroyed) {
-            const pts = CONFIG.DESTROY_SCORE[res.type] ?? 35;
-            bonusScore += pts;
+            bonusScore += CONFIG.DRONE_SCORE;
             audio.playEnemyDestroy();
-            particles.spawnSmashDebris(res.x, res.y, res.z, res.colorHex, 14);
-            sceneCtx.addShake(0.14);
+            particles.spawnSmashDebris(res.x, res.y, res.z, 0xfacc15, 16);
+            particles.spawnSmashDebris(res.x, res.y, res.z, 0xef4444, 10);
+            sceneCtx.addShake(0.2);
+            const dropZ = Math.min(-26, res.z - 4);
+            if (Math.random() < 0.65) {
+              collectibles.spawnRaidenCapsule(res.lane, dropZ);
+            } else {
+              collectibles.spawnGemLine(res.lane, dropZ, 1.05, 3, 2.5);
+            }
+            hud?.showCallout(`📦 擊落補給機！+${CONFIG.DRONE_SCORE}`, 'smash', 1100);
           } else if (res.hit) {
             audio.playHitEnemy();
-            particles.spawnGemBurst(pos.x, pos.y, pos.z, 0xfef08a);
+            particles.spawnDeflectSpark(pos.x, pos.y, pos.z);
           }
         },
         onHitBoss: (dmg, pos) => {
@@ -863,6 +874,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       activeObstacles: Object.freeze(serializedObstacles),
       activeObstacleCount: active.length,
       questionBlockCount: obstacles.getQuestionBlocks().length,
+      droneCount: obstacles.getDrones().length,
       activeCollectibleCount: collectibles.getActive().length,
     });
   }
