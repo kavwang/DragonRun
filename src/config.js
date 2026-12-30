@@ -31,6 +31,42 @@ export const CONFIG = deepFreeze({
   SCORE_RATE: 2.5,
   STORAGE_KEY: 'dragonrun_high_score_v1',
   MUTED_STORAGE_KEY: 'dragonrun_muted_v1',
+  SAVE_STORAGE_KEY: 'dragonrun_save_v1',
+
+  // Unlockable Dino Skins & Perks
+  SKINS: [
+    { id: 'classic', name: '經典暴龍', cost: 0, desc: '均衡全能型經典方塊暴龍', perk: '均衡手感', emoji: '🦖' },
+    { id: 'ender', name: '終界魔龍', cost: 40, desc: '開局直接裝備 🔵 藍雷射 Lv.1', perk: '開局藍雷射', emoji: '🐉' },
+    { id: 'frost', name: '冰霜飛龍', cost: 60, desc: '開局自帶 🛡️ 鑽石護盾', perk: '開局護盾', emoji: '❄️' },
+    { id: 'golden', name: '黃金戰機龍', cost: 90, desc: '寶石分數 +50% 並自帶微幅吸金', perk: '寶石加成＋吸金', emoji: '👑' },
+  ],
+
+  // Permanent Upgrades
+  UPGRADES: [
+    { id: 'doubleJump', name: '空中二段跳', cost: 50, desc: '空中可再跳一次，輕鬆閃避複合彈幕', emoji: '🪽' },
+    { id: 'homingUnlock', name: '雷電追蹤飛彈', cost: 70, desc: '常駐自動發射雙聯追蹤飛彈鎖定 Boss 與補給機', emoji: '🚀' },
+    { id: 'extraBomb', name: '雷電核彈 +1', cost: 45, desc: '每局開局攜帶 2 顆全畫面清場核彈', emoji: '💣' },
+  ],
+
+  // 3D Terrain & Dynamic Events
+  RAMP_LAUNCH_VY: 22.8,
+  BOOST_DURATION_SEC: 2.2,
+  BOOST_SPEED_MULT: 1.32,
+  BOOST_SCORE: 60,
+  BOULDER_SWAY_SPEED: 1.8,
+  FEVER_DURATION_SEC: 8.0,
+  FEVER_MAX: 100,
+  METEOR_DURATION_SEC: 7.5,
+  METEOR_WARN_SEC: 1.15,
+  METEOR_SCORE_INTERVAL: 380,
+
+  // Weapon Evolution
+  HOMING_INTERVAL: 0.95,
+  HOMING_DAMAGE: 2.5,
+  HOMING_TEMP_DURATION_SEC: 12.0,
+  BOMB_MAX: 3,
+  BOMB_BOSS_DAMAGE: 18,
+  BOMB_CLEAR_SCORE: 40,
 
   // Progression, gems, combos & power-ups
   BIOME_SCORE_STEP: 500,
@@ -105,6 +141,9 @@ export const CONFIG = deepFreeze({
     PIPE: { halfWidth: 0.56, minY: 0, maxY: 1.72, halfDepth: 0.56 },
     QUESTION_BLOCK: { halfWidth: 0.65, halfHeight: 0.65, halfDepth: 0.65 },
     DRONE: { halfWidth: 1.05, halfHeight: 0.72, halfDepth: 1.05 },
+    RAMP: { halfWidth: 0.95, minY: 0, maxY: 1.25, halfDepth: 1.6 },
+    BOOST_PAD: { halfWidth: 0.95, minY: 0, maxY: 0.65, halfDepth: 1.5 },
+    BOULDER: { halfWidth: 0.68, minY: 0, maxY: 1.45, halfDepth: 0.68 },
     GEM: { halfWidth: 0.72, halfHeight: 0.72, halfDepth: 0.78 },
     POWERUP: { halfWidth: 0.82, halfHeight: 0.82, halfDepth: 0.85 },
   },

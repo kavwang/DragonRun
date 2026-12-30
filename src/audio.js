@@ -260,6 +260,66 @@ export function createAudioController() {
     });
   }
 
+  function playDoubleJump() {
+    playTone({ freq: 392, endFreq: 880, duration: 0.11, type: 'triangle', gain: 0.10 });
+  }
+
+  function playRampLaunch() {
+    playTone({ freq: 294, endFreq: 988, duration: 0.22, type: 'square', gain: 0.09 });
+    playTone({ freq: 587, endFreq: 1319, duration: 0.18, type: 'triangle', gain: 0.08, delay: 0.07 });
+  }
+
+  function playBoostPad() {
+    playTone({ freq: 440, endFreq: 1175, duration: 0.16, type: 'sawtooth', gain: 0.08 });
+    playTone({ freq: 660, endFreq: 1397, duration: 0.18, type: 'square', gain: 0.06, delay: 0.05 });
+  }
+
+  function playMissileShot() {
+    playNoise({ duration: 0.08, gain: 0.045, freq: 1400 });
+    playTone({ freq: 620, endFreq: 240, duration: 0.09, type: 'sawtooth', gain: 0.032 });
+  }
+
+  function playMegaBomb() {
+    playNoise({ duration: 0.55, gain: 0.20, freq: 620, delay: 0 });
+    playTone({ freq: 180, endFreq: 42, duration: 0.52, type: 'sawtooth', gain: 0.14 });
+    playTone({ freq: 880, endFreq: 120, duration: 0.40, type: 'square', gain: 0.07, delay: 0.04 });
+  }
+
+  function playMeteorWarn() {
+    playTone({ freq: 880, endFreq: 660, duration: 0.12, type: 'triangle', gain: 0.06, delay: 0 });
+    playTone({ freq: 880, endFreq: 660, duration: 0.12, type: 'triangle', gain: 0.06, delay: 0.15 });
+  }
+
+  function playMeteorImpact() {
+    playNoise({ duration: 0.18, gain: 0.12, freq: 380 });
+    playTone({ freq: 140, endFreq: 55, duration: 0.16, type: 'triangle', gain: 0.09 });
+  }
+
+  function playLaserBeam() {
+    playTone({ freq: 180, endFreq: 760, duration: 0.18, type: 'sawtooth', gain: 0.09 });
+    playNoise({ duration: 0.35, gain: 0.10, freq: 2200, delay: 0.04 });
+  }
+
+  function playFeverStart() {
+    const notes = [523, 659, 784, 988, 1046, 1319];
+    notes.forEach((f, idx) => {
+      playTone({ freq: f, duration: 0.11, type: 'square', gain: 0.095, delay: idx * 0.055 });
+    });
+  }
+
+  function playMissionComplete() {
+    playTone({ freq: 659, duration: 0.09, type: 'triangle', gain: 0.10, delay: 0 });
+    playTone({ freq: 784, duration: 0.09, type: 'triangle', gain: 0.10, delay: 0.08 });
+    playTone({ freq: 1046, duration: 0.22, type: 'triangle', gain: 0.11, delay: 0.16 });
+  }
+
+  function playUnlock() {
+    const notes = [523, 659, 784, 1046];
+    notes.forEach((f, idx) => {
+      playTone({ freq: f, duration: 0.12, type: 'square', gain: 0.09, delay: idx * 0.07 });
+    });
+  }
+
   function isMuted() {
     return muted;
   }
@@ -310,6 +370,17 @@ export function createAudioController() {
     playWeaponUpgrade,
     playBossWarning,
     playBossDefeat,
+    playDoubleJump,
+    playRampLaunch,
+    playBoostPad,
+    playMissileShot,
+    playMegaBomb,
+    playMeteorWarn,
+    playMeteorImpact,
+    playLaserBeam,
+    playFeverStart,
+    playMissionComplete,
+    playUnlock,
     dispose,
   };
 }

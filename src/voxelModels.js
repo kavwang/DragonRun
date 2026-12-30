@@ -412,8 +412,46 @@ export function createDinoModel(textures) {
     muzzleFlashMesh.visible = true;
   }
 
+  function setSkin(skinId = 'classic') {
+    if (skinId === 'ender') {
+      skinMat.map = null;
+      skinMat.color.setHex(0x1f1635);
+      bellyMat.map = null;
+      bellyMat.color.setHex(0x4c1d95);
+      crestMat.color.setHex(0xd946ef);
+      eyeWhiteMat.color.setHex(0xe879f9);
+      eyePupilMat.color.setHex(0xfef08a);
+    } else if (skinId === 'frost') {
+      skinMat.map = null;
+      skinMat.color.setHex(0x38bdf8);
+      bellyMat.map = null;
+      bellyMat.color.setHex(0xe0f2fe);
+      crestMat.color.setHex(0xbae6fd);
+      eyeWhiteMat.color.setHex(0xffffff);
+      eyePupilMat.color.setHex(0x0369a1);
+    } else if (skinId === 'golden') {
+      skinMat.map = null;
+      skinMat.color.setHex(0xfacc15);
+      bellyMat.map = null;
+      bellyMat.color.setHex(0xfef08a);
+      crestMat.color.setHex(0xf97316);
+      eyeWhiteMat.color.setHex(0xffffff);
+      eyePupilMat.color.setHex(0x78350f);
+    } else {
+      skinMat.map = textures.dinoSkin;
+      skinMat.color.setHex(0xffffff);
+      bellyMat.map = textures.dinoBelly;
+      bellyMat.color.setHex(0xffffff);
+      crestMat.color.setHex(0xd9a441);
+      eyeWhiteMat.color.setHex(0xffffff);
+      eyePupilMat.color.setHex(CONFIG.COLORS.DINO_EYE);
+    }
+    skinMat.needsUpdate = true;
+    bellyMat.needsUpdate = true;
+  }
+
   setPose();
-  return { group, setPose, setPowerUpVisuals, setFirstPersonHidden, setMuzzleFlash };
+  return { group, setPose, setPowerUpVisuals, setFirstPersonHidden, setMuzzleFlash, setSkin };
 }
 
 export function createCactusModel(variant, textures) {
@@ -901,6 +939,257 @@ export function createSupplyDroneModel(textures) {
   }
 
   updateAnimation(0, 0);
+  return { group, updateAnimation };
+}
+
+export function createRampModel() {
+  const group = new THREE.Group();
+  const baseMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const topMat = new THREE.MeshLambertMaterial({
+    color: 0xfacc15,
+    emissive: 0xca8a04,
+    emissiveIntensity: 0.45,
+  });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+
+  // Stepped voxel launch ramp rising toward -Z
+  group.add(makeBox(1.85, 0.25, 0.85, baseMat, 0, 0.125, 1.05));
+  group.add(makeBox(1.85, 0.55, 0.85, baseMat, 0, 0.275, 0.25));
+  group.add(makeBox(1.85, 0.92, 0.90, baseMat, 0, 0.46, -0.58));
+  group.add(makeBox(1.85, 1.25, 0.80, topMat, 0, 0.625, -1.35));
+  // Bright arrow stripes on top
+  group.add(makeBox(1.3, 0.06, 0.22, glowMat, 0, 0.28, 1.05, { castShadow: false }));
+  group.add(makeBox(1.3, 0.06, 0.22, glowMat, 0, 0.58, 0.25, { castShadow: false }));
+  group.add(makeBox(1.3, 0.06, 0.22, glowMat, 0, 0.95, -0.58, { castShadow: false }));
+  return group;
+}
+
+export function createBoostPadModel() {
+  const group = new THREE.Group();
+  const frameMat = new THREE.MeshLambertMaterial({ color: 0x0f172a });
+  const chevronMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+  const altMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
+
+  group.add(makeBox(1.9, 0.06, 3.0, frameMat, 0, 0.03, 0, { castShadow: false }));
+  for (let i = 0; i < 3; i += 1) {
+    const z = 0.85 - i * 0.85;
+    const mat = i % 2 === 0 ? chevronMat : altMat;
+    const left = makeBox(0.75, 0.05, 0.20, mat, -0.28, 0.065, z, { castShadow: false });
+    left.rotation.y = 0.45;
+    const right = makeBox(0.75, 0.05, 0.20, mat, 0.28, 0.065, z, { castShadow: false });
+    right.rotation.y = -0.45;
+    group.add(left, right);
+  }
+  return group;
+}
+
+export function createBoulderModel(textures) {
+  const group = new THREE.Group();
+  const spinMesh = new THREE.Group();
+  spinMesh.position.set(0, 0.72, 0);
+  group.add(spinMesh);
+
+  const rockMat = new THREE.MeshLambertMaterial({
+    map: textures?.emptyBlock ?? null,
+    color: 0x78716c,
+  });
+  const magmaMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+
+  spinMesh.add(makeBox(1.18, 1.18, 1.18, rockMat, 0, 0, 0));
+  spinMesh.add(makeBox(1.32, 0.72, 0.72, rockMat, 0, 0, 0));
+  spinMesh.add(makeBox(0.72, 1.32, 0.72, rockMat, 0, 0, 0));
+  spinMesh.add(makeBox(0.72, 0.72, 1.32, magmaMat, 0, 0, 0, { castShadow: false }));
+  return { group, spinMesh };
+}
+
+export function createMissileModel() {
+  const group = new THREE.Group();
+  const bodyMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const noseMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+  const flameMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
+
+  group.add(makeBox(0.22, 0.22, 0.75, bodyMat, 0, 0, 0, { castShadow: false }));
+  group.add(makeBox(0.18, 0.18, 0.26, noseMat, 0, 0, -0.46, { castShadow: false }));
+  group.add(makeBox(0.56, 0.06, 0.22, noseMat, 0, 0, 0.22, { castShadow: false }));
+  group.add(makeBox(0.14, 0.14, 0.34, flameMat, 0, 0, 0.50, { castShadow: false }));
+  return group;
+}
+
+export function createMeteorModel(textures) {
+  const group = new THREE.Group();
+  const coreGroup = new THREE.Group();
+  group.add(coreGroup);
+
+  const rockMat = new THREE.MeshBasicMaterial({
+    map: textures?.enemyFireball ?? null,
+    color: 0xffffff,
+  });
+  const flameMat = new THREE.MeshBasicMaterial({
+    color: 0xff5a1f,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+
+  coreGroup.add(makeBox(1.15, 1.15, 1.15, rockMat, 0, 0, 0, { castShadow: false }));
+  coreGroup.add(makeBox(0.78, 1.55, 0.78, flameMat, 0, 0.95, 0, { castShadow: false }));
+  coreGroup.add(makeBox(0.45, 1.25, 0.45, new THREE.MeshBasicMaterial({ color: 0xfacc15, transparent: true, opacity: 0.65, depthWrite: false }), 0, 2.0, 0, { castShadow: false }));
+
+  const groundRing = makeGroundRing(0.75, 1.28, 0xff1e42, 0.85);
+  group.add(groundRing);
+
+  return { group, coreGroup, groundRing };
+}
+
+export function createBombShockwaveModel() {
+  const geo = new THREE.RingGeometry(0.6, 1.25, 32);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(0, 0.45, 0);
+  mesh.visible = false;
+  return { mesh, mat };
+}
+
+export function createTurtleBossModel() {
+  const shellMat = new THREE.MeshLambertMaterial({ color: 0x15803d });
+  const rimMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const skinMat = new THREE.MeshLambertMaterial({ color: 0xeab308 });
+  const spikeMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const cannonMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1e42 });
+  const flashMats = [shellMat, rimMat, skinMat, cannonMat];
+
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  // Giant Bowser-style fortress shell & spikes
+  body.add(makeBox(3.4, 1.8, 3.0, shellMat, 0, 0.2, -0.2));
+  body.add(makeBox(3.6, 0.42, 3.2, rimMat, 0, -0.58, -0.2));
+  for (const [sx, sy, sz] of [
+    [-0.95, 1.35, -0.5], [0.95, 1.35, -0.5],
+    [0, 1.5, 0.2], [0, 1.35, -1.1],
+  ]) {
+    body.add(makeBox(0.42, 0.68, 0.42, spikeMat, sx, sy, sz, { castShadow: false }));
+  }
+  // Head facing player (+Z)
+  body.add(makeBox(1.8, 1.25, 1.4, skinMat, 0, 0.1, 1.65));
+  body.add(makeBox(0.32, 0.26, 0.16, eyeMat, -0.48, 0.26, 2.38, { castShadow: false }));
+  body.add(makeBox(0.32, 0.26, 0.16, eyeMat, 0.48, 0.26, 2.38, { castShadow: false }));
+  // Twin dorsal cannons
+  body.add(makeBox(0.7, 0.7, 1.9, cannonMat, -1.8, 0.55, 1.0));
+  body.add(makeBox(0.7, 0.7, 1.9, cannonMat, 1.8, 0.55, 1.0));
+
+  function updateAnimation(elapsedSec = 0, hitFlash = 0) {
+    body.position.y = Math.sin(elapsedSec * 3.8) * 0.16;
+    body.rotation.z = Math.sin(elapsedSec * 2.2) * 0.05;
+    const f = Math.max(0, Math.min(1, hitFlash));
+    for (let i = 0; i < flashMats.length; i += 1) {
+      flashMats[i].emissive.setHex(f > 0.02 ? 0xffffff : 0x000000);
+      flashMats[i].emissiveIntensity = f * 0.95;
+    }
+  }
+
+  return { group, updateAnimation };
+}
+
+export function createEnderBossModel() {
+  const obsMat = new THREE.MeshLambertMaterial({ color: 0x0f0720 });
+  const armorMat = new THREE.MeshLambertMaterial({ color: 0x3b0764 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xd946ef });
+  const flashMats = [obsMat, armorMat];
+
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  body.add(makeBox(1.8, 1.4, 3.6, obsMat, 0, 0, 0));
+  body.add(makeBox(0.45, 0.45, 0.45, coreMat, 0, 0.9, -0.7, { castShadow: false }));
+  body.add(makeBox(0.45, 0.45, 0.45, coreMat, 0, 0.9, 0.3, { castShadow: false }));
+  // Ender dragon head facing +Z
+  body.add(makeBox(1.3, 1.1, 1.8, armorMat, 0, 0.55, 2.3));
+  body.add(makeBox(0.38, 0.22, 0.14, eyeMat, -0.38, 0.72, 3.22, { castShadow: false }));
+  body.add(makeBox(0.38, 0.22, 0.14, eyeMat, 0.38, 0.72, 3.22, { castShadow: false }));
+  // Mouth reactor
+  body.add(makeBox(0.65, 0.35, 0.2, coreMat, 0, 0.25, 3.22, { castShadow: false }));
+
+  function buildWing(side) {
+    const p = new THREE.Group();
+    p.position.set(side * 0.9, 0.35, 0.1);
+    p.add(makeBox(3.4, 0.18, 2.2, obsMat, side * 1.7, 0, -0.1));
+    p.add(makeBox(3.5, 0.24, 0.32, coreMat, side * 1.75, 0.04, 0.95, { castShadow: false }));
+    return p;
+  }
+  const lw = buildWing(-1);
+  const rw = buildWing(1);
+  body.add(lw, rw);
+
+  function updateAnimation(elapsedSec = 0, hitFlash = 0) {
+    const flap = Math.sin(elapsedSec * 4.8);
+    lw.rotation.z = flap * 0.34;
+    rw.rotation.z = -flap * 0.34;
+    body.position.y = Math.sin(elapsedSec * 2.4) * 0.25;
+    const f = Math.max(0, Math.min(1, hitFlash));
+    for (let i = 0; i < flashMats.length; i += 1) {
+      flashMats[i].emissive.setHex(f > 0.02 ? 0xffffff : 0x000000);
+      flashMats[i].emissiveIntensity = f * 0.95;
+    }
+  }
+
+  return { group, updateAnimation };
+}
+
+export function createMagmaBossModel() {
+  const basaltMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
+  const lavaMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+  const hornMat = new THREE.MeshLambertMaterial({ color: 0xfacc15 });
+  const flashMats = [basaltMat, hornMat];
+
+  const group = new THREE.Group();
+  const body = new THREE.Group();
+  group.add(body);
+
+  body.add(makeBox(2.6, 1.8, 2.8, basaltMat, 0, 0.2, 0));
+  body.add(makeBox(1.5, 1.1, 0.25, lavaMat, 0, 0.2, 1.44, { castShadow: false }));
+  // Horned demon head
+  body.add(makeBox(1.7, 1.3, 1.4, basaltMat, 0, 0.9, 1.6));
+  body.add(makeBox(0.36, 1.1, 0.36, hornMat, -0.78, 1.7, 1.4));
+  body.add(makeBox(0.36, 1.1, 0.36, hornMat, 0.78, 1.7, 1.4));
+  body.add(makeBox(0.36, 0.24, 0.16, lavaMat, -0.45, 1.05, 2.32, { castShadow: false }));
+  body.add(makeBox(0.36, 0.24, 0.16, lavaMat, 0.45, 1.05, 2.32, { castShadow: false }));
+
+  function buildWing(side) {
+    const p = new THREE.Group();
+    p.position.set(side * 1.3, 0.55, -0.1);
+    p.add(makeBox(2.8, 0.24, 2.0, basaltMat, side * 1.4, 0, 0));
+    p.add(makeBox(2.6, 0.16, 0.8, lavaMat, side * 1.4, 0.05, 0.2, { castShadow: false }));
+    return p;
+  }
+  const lw = buildWing(-1);
+  const rw = buildWing(1);
+  body.add(lw, rw);
+
+  function updateAnimation(elapsedSec = 0, hitFlash = 0) {
+    const flap = Math.sin(elapsedSec * 5.6);
+    lw.rotation.z = flap * 0.4;
+    rw.rotation.z = -flap * 0.4;
+    body.position.y = Math.sin(elapsedSec * 3.0) * 0.26;
+    lavaMat.color.setHex(Math.floor(elapsedSec * 10) % 2 === 0 ? 0xf97316 : 0xfacc15);
+    const f = Math.max(0, Math.min(1, hitFlash));
+    for (let i = 0; i < flashMats.length; i += 1) {
+      flashMats[i].emissive.setHex(f > 0.02 ? 0xffffff : 0x000000);
+      flashMats[i].emissiveIntensity = f * 0.95;
+    }
+  }
+
   return { group, updateAnimation };
 }
 

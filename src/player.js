@@ -1,7 +1,11 @@
 import { CONFIG, laneToX } from './config.js';
 import { createDinoModel } from './voxelModels.js';
 
-export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } = {}) {
+export function createPlayer(
+  scene,
+  textures,
+  { onJump, onDoubleJump, onLand, onLaneSwitch } = {}
+) {
   const dino = createDinoModel(textures);
   scene.add(dino.group);
 
@@ -26,6 +30,8 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
   let roll = 0;
   let squash = 0;
   let fastFallingThisJump = false;
+  let doubleJumpEnabled = false;
+  let jumpsRemaining = 1;
 
   function syncModel() {
     dino.group.position.set(x, y, CONFIG.PLAYER_Z);
@@ -43,15 +49,40 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
     dino.setMuzzleFlash?.(muzzleFlash, muzzleColor);
   }
 
-  function executeJump({ silent = false } = {}) {
-    vy = CONFIG.JUMP_VELOCITY;
+  function executeJump({ silent = false, isDouble = false } = {}) {
+    vy = isDouble ? CONFIG.JUMP_VELOCITY * 0.94 : CONFIG.JUMP_VELOCITY;
     isGrounded = false;
     fastFallingThisJump = false;
     jumpBufferTimer = 0;
     squash = -0.18;
-    if (!silent) {
-      onJump?.();
+    if (isDouble) {
+      jumpsRemaining = 0;
+      if (!silent) onDoubleJump?.();
+    } else {
+      jumpsRemaining = doubleJumpEnabled ? 1 : 0;
+      if (!silent) onJump?.();
     }
+  }
+
+  function launch(launchVy = CONFIG.RAMP_LAUNCH_VY) {
+    if (isDead || isReady) return;
+    vy = launchVy;
+    isGrounded = false;
+    fastFallingThisJump = false;
+    jumpBufferTimer = 0;
+    jumpsRemaining = doubleJumpEnabled ? 1 : 0;
+    squash = -0.22;
+  }
+
+  function setDoubleJumpEnabled(enabled) {
+    doubleJumpEnabled = Boolean(enabled);
+    if (isGrounded) {
+      jumpsRemaining = doubleJumpEnabled ? 2 : 1;
+    }
+  }
+
+  function setSkin(skinId) {
+    dino.setSkin?.(skinId);
   }
 
   function switchLane(delta) {
@@ -74,6 +105,8 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
     }
     if (isGrounded) {
       executeJump(opts);
+    } else if (jumpsRemaining > 0) {
+      executeJump({ ...opts, isDouble: true });
     } else {
       jumpBufferTimer = CONFIG.JUMP_BUFFER_SEC;
     }
@@ -186,6 +219,7 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
         y = 0;
         vy = 0;
         isGrounded = true;
+        jumpsRemaining = doubleJumpEnabled ? 2 : 1;
         const wasFastFall = fastFallingThisJump;
         fastFallingThisJump = false;
         squash = wasFastFall ? 0.24 : 0.14;
@@ -227,6 +261,7 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
     roll = 0;
     squash = 0;
     fastFallingThisJump = false;
+    jumpsRemaining = doubleJumpEnabled ? 2 : 1;
     dino.setPowerUpVisuals?.({
       appleRemaining: 0,
       shieldActive: false,
@@ -274,6 +309,9 @@ export function createPlayer(scene, textures, { onJump, onLand, onLaneSwitch } =
   return {
     switchLane,
     jump,
+    launch,
+    setDoubleJumpEnabled,
+    setSkin,
     setDuck,
     setDead,
     setReady,
