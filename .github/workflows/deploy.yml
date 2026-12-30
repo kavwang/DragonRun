@@ -1,0 +1,88 @@
+name: CI & Deploy to GitHub Pages
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Static Site & JS Syntax
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Verify required files & GitHub Pages relative paths
+        run: |
+          test -f index.html
+          test -f styles.css
+          test -f src/main.js
+          grep -q 'href="./styles.css"' index.html
+          grep -q 'src="./src/main.js"' index.html
+
+      - name: Check syntax of all JavaScript modules
+        run: |
+          for file in src/*.js; do
+            echo "Checking $file"
+            node --check "$file"
+          done
+
+      - name: Smoke test local HTTP server
+        run: |
+          python3 -m http.server 8000 >/tmp/dragonrun_http.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          sleep 2
+          curl -fsS -o /dev/null http://127.0.0.1:8000/index.html
+          curl -fsS -o /dev/null http://127.0.0.1:8000/styles.css
+          curl -fsS -o /dev/null http://127.0.0.1:8000/src/main.js
+          echo "HTTP 200 smoke checks passed."
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Build static artifact
+        run: |
+          rm -rf _site
+          mkdir -p _site
+          cp index.html styles.css _site/
+          cp -r src _site/
+          touch _site/.nojekyll
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "_site"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>DragonRun — 3D 方塊恐龍跑酷</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./styles.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js",
+          "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <div id="game-container"></div>
+
+    <div id="hud" aria-live="polite">
+      <div class="hud-group">
+        <div class="hud-pill" id="score-pill">
+          <span class="hud-label">SCORE</span>
+          <span id="score-value" class="hud-value">00000</span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">BEST</span>
+          <span id="high-score-value" class="hud-value">00000</span>
+        </div>
+        <div class="hud-pill gem-pill">
+          <span class="hud-label">💎</span>
+          <span id="gems-value" class="hud-value">0</span>
+        </div>
+        <div class="hud-pill weapon-pill is-vulcan" id="weapon-pill">
+          <span id="weapon-label" class="hud-weapon">🔴 紅砲 Lv.1</span>
+        </div>
+        <div class="hud-pill combo-pill" id="combo-pill" hidden>
+          <span class="hud-label">COMBO</span>
+          <span id="combo-value" class="hud-value">x2</span>
+        </div>
+      </div>
+
+      <div class="hud-right">
+        <div class="hud-group hud-stats-right">
+          <div class="hud-pill biome-pill">
+            <span id="biome-label" class="hud-biome">☀️ 白天沙漠</span>
+          </div>
+          <div class="hud-pill">
+            <span class="hud-label">SPEED</span>
+            <span id="speed-value" class="hud-value">1.0x</span>
+          </div>
+        </div>
+        <div class="hud-tools">
+          <button id="autofire-btn" class="hud-btn is-on" type="button" title="切換自動連射 / 手動開火 (F / 長按 J 或 Shift)">
+            🔫 <span id="autofire-label">自動</span> <kbd>F</kbd>
+          </button>
+          <button id="camera-btn" class="hud-btn" type="button" title="切換預設視角 (V / C)">
+            🎥 <span id="camera-label">追尾視角</span> <kbd>V</kbd>
+          </button>
+          <button id="camera-reset-btn" class="hud-btn" type="button" title="重置鏡頭角度與縮放 (X 或雙擊畫面)">
+            ↺ <kbd>X</kbd>
+          </button>
+          <button id="mute-btn" class="hud-btn" type="button" title="開啟/靜音音效 (M)">
+            <span id="mute-icon">🔊</span> <kbd>M</kbd>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="boss-bar" aria-live="polite" hidden>
+      <div class="boss-header">
+        <span id="boss-name">👑 雷電翼龍王 Lv.1</span>
+        <span id="boss-hp-text">42 / 42</span>
+      </div>
+      <div class="boss-track">
+        <div id="boss-hp-fill"></div>
+      </div>
+    </div>
+
+    <div id="powerup-bar" aria-live="polite"></div>
+
+    <div id="callout-banner" aria-live="polite" hidden></div>
+
+    <div id="controls-hint">
+      A/D 換道 • Space 跳躍頂 ? 磚塊 • S 蹲下/速降 • F 自動射擊 / J 開火 • 拖曳轉視角 • V 切視角
+    </div>
+
+    <div id="start-overlay" role="dialog" aria-labelledby="start-title">
+      <div class="start-card">
+        <h1 id="start-title">DRAGON RUN 3D</h1>
+        <p class="start-sub">方塊恐龍 × 瑪利歐 × 雷電戰機</p>
+        <button id="start-btn" type="button">按 Space 起跳開跑</button>
+        <div class="start-tips">
+          <span><kbd>A</kbd>/<kbd>D</kbd> 換道</span>
+          <span><kbd>Space</kbd> 跳躍頂 <kbd>?</kbd></span>
+          <span><kbd>S</kbd> 蹲下/速降</span>
+          <span><kbd>F</kbd> 自動射擊 / <kbd>J</kbd> 開火</span>
+          <span>拖曳/滾輪 視角</span>
+          <span><kbd>V</kbd> 切視角</span>
+        </div>
+      </div>
+    </div>
+
+    <div
+      id="game-over-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="game-over-title"
+      hidden
+    >
+      <div class="game-over-card">
+        <h1 id="game-over-title">GAME OVER</h1>
+        <p class="game-over-score">Final Score: <span id="final-score-value">00000</span></p>
+        <p class="game-over-stats">
+          💎 寶石：<span id="final-gems-value">0</span>
+          &nbsp;&nbsp;•&nbsp;&nbsp;
+          ⚡ 最高連擊：<span id="final-combo-value">x1</span>
+        </p>
+        <button id="restart-btn" type="button">Play Again</button>
+        <p class="game-over-hint">Press Space, Enter, or R to Restart</p>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
