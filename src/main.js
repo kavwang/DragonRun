@@ -9,10 +9,23 @@ let input = null;
 
 const hud = createHud({
   onStart: () => {
-    game?.startRun();
+    game?.startRun({ daily: false });
+  },
+  onStartDaily: () => {
+    game?.startRun({ daily: true });
   },
   onRestart: () => {
     if (game?.restart({ bypassGuard: true })) {
+      input?.reset();
+    }
+  },
+  onRevive: () => {
+    if (game?.revive()) {
+      input?.reset();
+    }
+  },
+  onSwitchNormal: () => {
+    if (game?.restart({ bypassGuard: true, daily: false })) {
       input?.reset();
     }
   },

@@ -12,7 +12,10 @@ function formatSpeed(speed) {
 
 export function createHud({
   onStart,
+  onStartDaily,
   onRestart,
+  onRevive,
+  onSwitchNormal,
   onCycleCamera,
   onResetCamera,
   onToggleMute,
@@ -74,6 +77,8 @@ export function createHud({
   const comboPillEl = document.getElementById('combo-pill');
   const comboEl = document.getElementById('combo-value');
   const biomeLabelEl = document.getElementById('biome-label');
+  const modeBadgeEl = document.getElementById('mode-badge');
+  const modeBadgeLabelEl = document.getElementById('mode-badge-label');
   const cameraBtnEl = document.getElementById('camera-btn');
   const cameraLabelEl = document.getElementById('camera-label');
   const cameraResetBtnEl = document.getElementById('camera-reset-btn');
@@ -85,7 +90,13 @@ export function createHud({
   const fpsCounterEl = document.getElementById('fps-counter');
   const startOverlayEl = document.getElementById('start-overlay');
   const startBtnEl = document.getElementById('start-btn');
+  const dailyBtnEl = document.getElementById('daily-btn');
   const gameOverOverlayEl = document.getElementById('game-over-overlay');
+  const gameoverCauseEl = document.getElementById('gameover-cause');
+  const gameoverGapEl = document.getElementById('gameover-gap');
+  const gameoverMissionsEl = document.getElementById('gameover-missions');
+  const reviveBtnEl = document.getElementById('revive-btn');
+  const switchModeBtnEl = document.getElementById('switch-mode-btn');
   const finalScoreEl = document.getElementById('final-score-value');
   const finalGemsEl = document.getElementById('final-gems-value');
   const finalComboEl = document.getElementById('final-combo-value');
@@ -137,6 +148,8 @@ export function createHud({
         if (c !== lastComboValue) {
           comboPillEl.hidden = c <= 1;
           comboEl.textContent = `x${c}`;
+          comboPillEl.classList.toggle('combo-tier-2', c >= 4 && c < 8);
+          comboPillEl.classList.toggle('combo-tier-3', c >= 8);
           lastComboValue = c;
         }
       }
@@ -314,7 +327,20 @@ export function createHud({
     }, 360);
   }
 
-  function showStart() {
+  function setRunMode(mode = 'normal', dateKey = '') {
+    if (!modeBadgeEl) return;
+    const isDaily = mode === 'daily';
+    modeBadgeEl.hidden = !isDaily;
+    if (isDaily && modeBadgeLabelEl) {
+      modeBadgeLabelEl.textContent = dateKey ? `📅 每日挑戰 ${dateKey}` : '📅 每日挑戰';
+    }
+  }
+
+  function showStart({ dailyDate = '', dailyBest = 0 } = {}) {
+    if (dailyBtnEl) {
+      const labelDate = dailyDate ? `${dailyDate} ` : '';
+      dailyBtnEl.textContent = `📅 每日挑戰 ${labelDate}(今日最佳 ${formatScore(dailyBest)})`;
+    }
     if (startOverlayEl) {
       startOverlayEl.hidden = false;
     }
@@ -343,6 +369,63 @@ export function createHud({
     if (finalComboEl) {
       finalComboEl.textContent = `x${Math.max(1, Math.floor(stats.maxCombo ?? 1))}`;
     }
+
+    if (gameoverCauseEl) {
+      if (stats.deathCause) {
+        gameoverCauseEl.textContent = `💀 ${stats.deathCause}`;
+        gameoverCauseEl.hidden = false;
+      } else {
+        gameoverCauseEl.hidden = true;
+      }
+    }
+
+    if (gameoverGapEl) {
+      const isDaily = stats.runMode === 'daily';
+      const label = isDaily ? '今日最佳' : '最高分';
+      if (stats.isNewBest) {
+        gameoverGapEl.textContent = `🏆 突破${label}紀錄！`;
+        gameoverGapEl.classList.add('is-new-best');
+      } else {
+        const gap = Math.max(0, Math.ceil(stats.gapToBest ?? 0));
+        gameoverGapEl.textContent = `距離${label}還差 ${gap} 分`;
+        gameoverGapEl.classList.remove('is-new-best');
+      }
+      gameoverGapEl.hidden = false;
+    }
+
+    if (gameoverMissionsEl) {
+      if (Array.isArray(stats.missions) && stats.missions.length > 0) {
+        gameoverMissionsEl.innerHTML = stats.missions
+          .map(
+            (m) => `<div class="gameover-mission-row ${m.completed ? 'is-done' : ''}">
+              <span>${m.completed ? '✅' : '🎯'} ${m.title}</span>
+              <span>${m.progress}/${m.target}</span>
+            </div>`
+          )
+          .join('');
+        gameoverMissionsEl.hidden = false;
+      } else {
+        gameoverMissionsEl.hidden = true;
+      }
+    }
+
+    if (reviveBtnEl) {
+      const info = stats.reviveInfo;
+      if (info && info.revivesLeft > 0) {
+        reviveBtnEl.hidden = false;
+        reviveBtnEl.disabled = !info.canRevive;
+        reviveBtnEl.textContent = info.canRevive
+          ? `💎 ${info.reviveCost} 花寶石復活（剩 ${info.revivesLeft} 次）`
+          : `💎 需 ${info.reviveCost} 復活（持有 ${info.totalGems}）`;
+      } else {
+        reviveBtnEl.hidden = true;
+      }
+    }
+
+    if (switchModeBtnEl) {
+      switchModeBtnEl.hidden = stats.runMode !== 'daily';
+    }
+
     if (gameOverOverlayEl) {
       gameOverOverlayEl.hidden = false;
     }
@@ -363,6 +446,21 @@ export function createHud({
   function handleStartClick() {
     startBtnEl?.blur();
     onStart?.();
+  }
+
+  function handleDailyClick() {
+    dailyBtnEl?.blur();
+    onStartDaily?.();
+  }
+
+  function handleReviveClick() {
+    reviveBtnEl?.blur();
+    onRevive?.();
+  }
+
+  function handleSwitchModeClick() {
+    switchModeBtnEl?.blur();
+    onSwitchNormal?.();
   }
 
   function handleRestartClick() {
@@ -452,15 +550,25 @@ export function createHud({
     }
     if (hangarUpgradesEl) {
       hangarUpgradesEl.innerHTML = CONFIG.UPGRADES.map((u) => {
-        const owned = Boolean(state.upgrades?.[u.id]);
-        const canBuy = state.totalGems >= u.cost;
-        const btnText = owned ? '已擁有' : `💎 ${u.cost} 購買`;
+        const maxLv = u.maxLevel || 1;
+        const lv = Math.max(0, Math.min(maxLv, Number(state.upgrades?.[u.id]) || 0));
+        const maxed = lv >= maxLv;
+        const nextCost = maxed ? null : (u.costs?.[lv] ?? u.cost ?? 0);
+        const canBuy = !maxed && state.totalGems >= nextCost;
+        const btnText = maxed ? '已滿級 MAX' : `💎 ${nextCost} ${lv > 0 ? '升級' : '購買'}`;
+        const pips = maxLv > 1
+          ? `<div class="upgrade-level-row">
+              <span class="upgrade-lv-badge">Lv.${lv}/${maxLv}</span>
+              <span class="upgrade-pips">${Array.from({ length: maxLv }, (_, idx) => `<span class="upgrade-pip ${idx < lv ? 'is-filled' : ''}"></span>`).join('')}</span>
+            </div>`
+          : '';
         return `
-          <div class="shop-card ${owned ? 'is-equipped' : ''}">
+          <div class="shop-card ${maxed ? 'is-equipped' : ''}">
             <div class="shop-card-title">${u.emoji} ${u.name}</div>
+            ${pips}
             <div class="shop-card-desc">${u.desc}</div>
-            <button type="button" class="shop-btn ${owned ? 'is-done' : ''}" data-upgrade-id="${u.id}" ${
-          owned || !canBuy ? 'disabled' : ''
+            <button type="button" class="shop-btn ${maxed ? 'is-done' : ''}" data-upgrade-id="${u.id}" ${
+          maxed || !canBuy ? 'disabled' : ''
         }>${btnText}</button>
           </div>`;
       }).join('');
@@ -801,6 +909,9 @@ export function createHud({
   });
 
   startBtnEl?.addEventListener('click', handleStartClick);
+  dailyBtnEl?.addEventListener('click', handleDailyClick);
+  reviveBtnEl?.addEventListener('click', handleReviveClick);
+  switchModeBtnEl?.addEventListener('click', handleSwitchModeClick);
   restartBtnEl?.addEventListener('click', handleRestartClick);
   cameraBtnEl?.addEventListener('click', handleCameraClick);
   cameraResetBtnEl?.addEventListener('click', handleCameraResetClick);
@@ -819,6 +930,9 @@ export function createHud({
     if (calloutTimerId) window.clearTimeout(calloutTimerId);
     if (milestoneTimerId) window.clearTimeout(milestoneTimerId);
     startBtnEl?.removeEventListener('click', handleStartClick);
+    dailyBtnEl?.removeEventListener('click', handleDailyClick);
+    reviveBtnEl?.removeEventListener('click', handleReviveClick);
+    switchModeBtnEl?.removeEventListener('click', handleSwitchModeClick);
     restartBtnEl?.removeEventListener('click', handleRestartClick);
     cameraBtnEl?.removeEventListener('click', handleCameraClick);
     cameraResetBtnEl?.removeEventListener('click', handleCameraResetClick);
@@ -855,6 +969,7 @@ export function createHud({
     updateFps,
     showCallout,
     pulseMilestone,
+    setRunMode,
     showStart,
     hideStart,
     showGameOver,

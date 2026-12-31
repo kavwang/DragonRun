@@ -15,6 +15,13 @@ import { createEventManager } from './events.js';
 import { createProgressionManager } from './progression.js';
 import { createRayTracer } from './raytracer.js';
 import { boxesOverlap } from './collision.js';
+import {
+  runRandom,
+  setRunRng,
+  createSeededRng,
+  hashStringToSeed,
+  getTodayDateKey,
+} from './rng.js';
 
 function loadHighScore() {
   try {
@@ -90,6 +97,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
         scene: sceneCtx.scene,
         biome: biomes.getCurrentBiome(),
         nightFactor: biomes.getNightFactor(),
+        fogRange: biomes.getFogRange(),
         distance,
         elapsed: runElapsed,
         playerState: player.getState(),
@@ -158,6 +166,16 @@ export function createGame({ container, hud, onGameOver } = {}) {
   let combo = 1;
   let maxCombo = 1;
   let comboTimer = 0;
+  let comboTierAwarded = 0;
+  let gemStreakCount = 0;
+
+  let runMode = 'normal'; // 'normal' | 'daily'
+  let dailyDateKey = getTodayDateKey();
+  let prevBestBeforeRun = highScore;
+  let revivesUsed = 0;
+  let deathCause = '';
+  let lastPipeHintMs = 0;
+  let lastCritCalloutMs = 0;
 
   let appleRemaining = 0;
   let shieldActive = false;
@@ -194,11 +212,53 @@ export function createGame({ container, hud, onGameOver } = {}) {
   let fpsWindowStart = performance.now();
   let currentFps = 0;
 
+  function getBombStats() {
+    const lv = progression.getUpgradeLevel('bombCapacity');
+    return {
+      startBombs: 1 + Math.floor((lv + 1) / 2),
+      maxBombs: 3 + Math.floor(lv / 2),
+      bossDamage: CONFIG.BOMB_BOSS_DAMAGE + lv * 4,
+    };
+  }
+
+  function getPowerDurationMult() {
+    return 1 + progression.getUpgradeLevel('powerDuration') * 0.15;
+  }
+
+  function getMagnetStats() {
+    const lv = progression.getUpgradeLevel('magnetMastery');
+    return {
+      duration: CONFIG.MAGNET_DURATION_SEC + lv * 1.6,
+      range: CONFIG.MAGNET_RANGE + lv * 3.0,
+    };
+  }
+
+  function getShieldStats() {
+    const lv = progression.getUpgradeLevel('shieldBlessing');
+    return {
+      chanceBonus: lv * 0.05,
+      invulnSec: CONFIG.INVULN_AFTER_SHIELD_SEC + lv * 0.3,
+    };
+  }
+
+  function configureRngForMode(mode) {
+    runMode = mode === 'daily' ? 'daily' : 'normal';
+    dailyDateKey = getTodayDateKey();
+    if (runMode === 'daily') {
+      const seed = hashStringToSeed(`DragonRun-${dailyDateKey}`);
+      setRunRng(createSeededRng(seed));
+    } else {
+      setRunRng(null);
+    }
+    hud?.setRunMode?.(runMode, dailyDateKey);
+  }
+
   function applySkinAndUpgrades() {
     const skin = progression.getActiveSkin();
     player.setSkin(skin.id);
     player.setDoubleJumpEnabled(progression.hasUpgrade('doubleJump'));
-    bombs = Math.min(CONFIG.BOMB_MAX, 1 + (progression.hasUpgrade('extraBomb') ? 1 : 0));
+    const { startBombs, maxBombs } = getBombStats();
+    bombs = Math.min(maxBombs, startBombs);
     if (skin.id === 'ender') {
       weaponType = 'laser';
     } else {
@@ -259,7 +319,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     hud?.updateLaneSlider?.(player.getState().lane);
   }
 
-  function awardComboEvent(basePoints) {
+  function awardComboEvent(basePoints, { feverBase = 0 } = {}) {
     combo = Math.min(CONFIG.COMBO_MAX, combo + 1);
     if (combo > maxCombo) {
       maxCombo = combo;
@@ -268,6 +328,23 @@ export function createGame({ container, hud, onGameOver } = {}) {
     recordMission('combo', combo);
     const gained = basePoints * combo;
     bonusScore += gained;
+
+    let totalFever = feverBase;
+    const tierTargets = [
+      { level: 4, bonus: 12, label: '🔥 連擊 x4！Fever +12' },
+      { level: 8, bonus: 18, label: '⚡ 超連擊 x8！Fever +18' },
+      { level: 12, bonus: 26, label: '👑 MAX 連擊 x12！Fever +26' },
+    ];
+    for (const t of tierTargets) {
+      if (combo >= t.level && comboTierAwarded < t.level) {
+        comboTierAwarded = t.level;
+        totalFever += t.bonus;
+        hud?.showCallout(t.label, 'smash', 1100);
+      }
+    }
+    if (totalFever > 0 && events.addFever(totalFever)) {
+      onFeverActivated();
+    }
     return gained;
   }
 
@@ -281,7 +358,10 @@ export function createGame({ container, hud, onGameOver } = {}) {
         hud?.showCallout(`⬆️ ${name} Lv.${weaponLevel}!`, 'shield', 1200);
       } else {
         bonusScore += CONFIG.MAX_POWER_BONUS;
-        homingTempRemaining = Math.max(homingTempRemaining, CONFIG.HOMING_TEMP_DURATION_SEC);
+        homingTempRemaining = Math.max(
+          homingTempRemaining,
+          CONFIG.HOMING_TEMP_DURATION_SEC * getPowerDurationMult()
+        );
         audio.playWeaponUpgrade();
         hud?.showCallout(`MAX POWER! +${CONFIG.MAX_POWER_BONUS} 🚀追蹤飛彈`, 'smash', 1300);
       }
@@ -298,31 +378,35 @@ export function createGame({ container, hud, onGameOver } = {}) {
     audio.playQuestionBlock();
     particles.spawnGemBurst(x, y + 0.5, z, 0xfacc15);
     recordMission('qblock', 1);
-    const roll = Math.random();
+    awardComboEvent(20, { feverBase: 5 });
+    const roll = runRandom();
+    const durMult = getPowerDurationMult();
+    const { maxBombs } = getBombStats();
+    const { chanceBonus } = getShieldStats();
 
-    if (roll < 0.25) {
+    if (roll < 0.23) {
       gems += CONFIG.QBLOCK_COIN_BONUS;
       progression.addGems(CONFIG.QBLOCK_COIN_BONUS);
       recordMission('gems', CONFIG.QBLOCK_COIN_BONUS);
       bonusScore += CONFIG.QBLOCK_COIN_BONUS * 30;
       hud?.showCallout(`? 金幣雨 +${CONFIG.QBLOCK_COIN_BONUS} 💎`, 'smash', 1250);
-    } else if (roll < 0.44) {
-      megaRemaining = CONFIG.MEGA_DURATION_SEC;
+    } else if (roll < 0.40) {
+      megaRemaining = CONFIG.MEGA_DURATION_SEC * durMult;
       player.setMega(true);
       audio.playMegaMushroom();
       hud?.showCallout('🍄 巨無霸暴走！碾壓一切！', 'combo', 1400);
-    } else if (roll < 0.62) {
+    } else if (roll < 0.56) {
       applyRaidenCapsule(weaponType);
-    } else if (roll < 0.78) {
-      bombs = Math.min(CONFIG.BOMB_MAX, bombs + 1);
+    } else if (roll < 0.70) {
+      bombs = Math.min(maxBombs, bombs + 1);
       audio.playWeaponUpgrade();
       hud?.showCallout('? 獲得 💣 雷電核彈！', 'combo', 1250);
-    } else if (roll < 0.90) {
+    } else if (roll < Math.min(0.95, 0.84 + chanceBonus)) {
       shieldActive = true;
       audio.playPowerUp('shield');
       hud?.showCallout('? 獲得鑽石護盾！', 'shield', 1250);
     } else {
-      homingTempRemaining = CONFIG.HOMING_TEMP_DURATION_SEC;
+      homingTempRemaining = CONFIG.HOMING_TEMP_DURATION_SEC * durMult;
       audio.playPowerUp('magnet');
       hud?.showCallout('? 啟動 🚀 追蹤飛彈！', 'biome', 1250);
     }
@@ -337,6 +421,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     audio.playMegaBomb();
     sceneCtx.addShake(0.9);
     const pState = player.getState();
+    const { bossDamage } = getBombStats();
     weapons.triggerBombShockwave(pState.x, CONFIG.PLAYER_Z);
     weapons.clearEnemyBullets();
     events.clearMeteors();
@@ -350,7 +435,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     }
 
     if (boss.isFighting()) {
-      const bRes = boss.damage(CONFIG.BOMB_BOSS_DAMAGE);
+      const bRes = boss.damage(bossDamage);
       if (bRes.defeated) {
         handleBossDefeated(bRes, pState.lane);
       }
@@ -376,12 +461,25 @@ export function createGame({ container, hud, onGameOver } = {}) {
     particles.spawnSmashDebris(res.x, res.y, res.z, 0xf43f5e, 28);
     particles.spawnSmashDebris(res.x, res.y + 0.5, res.z, 0xfacc15, 22);
     collectibles.spawnRaidenCapsule(playerLane, -65);
-    bombs = Math.min(CONFIG.BOMB_MAX, bombs + 1);
+    const { maxBombs } = getBombStats();
+    bombs = Math.min(maxBombs, bombs + 1);
+    // Schedule breathing room AFTER Boss fight ends!
+    nextBossThreshold = score + CONFIG.BOSS_SCORE_STEP;
+    events.deferMeteorAfter(score);
     hud?.showCallout(
       `🎉 擊破 Boss！+${CONFIG.BOSS_REWARD_SCORE} & +8💎 & +1💣`,
       'smash',
       1900
     );
+  }
+
+  function formatObstacleDeathCause(type) {
+    if (type === 'cactus') return '被仙人掌刺到';
+    if (type === 'pipe') return '撞上綠色水管（藍雷射 Lv.2 可貫穿）';
+    if (type === 'pterosaur') return '撞上俯衝翼龍';
+    if (type === 'boulder') return '被滾石輾過';
+    if (type === 'lava') return '踩進下界岩漿裂縫';
+    return '撞上障礙物';
   }
 
   function enterGameOver() {
@@ -396,28 +494,95 @@ export function createGame({ container, hud, onGameOver } = {}) {
     const pState = player.getState();
     particles.spawnCrashDebris(pState.x, pState.y, CONFIG.PLAYER_Z);
 
-    if (score > highScore) {
-      highScore = score;
+    let activeBest = prevBestBeforeRun;
+    let isNewBest = false;
+    let gapToBest = 0;
+    if (runMode === 'daily') {
+      const updatedDaily = progression.updateDailyBest(dailyDateKey, score);
+      isNewBest = score > prevBestBeforeRun;
+      gapToBest = Math.max(0, prevBestBeforeRun - score);
+      activeBest = updatedDaily;
+    } else {
+      if (score > highScore) {
+        highScore = score;
+      }
+      saveHighScore(highScore);
+      isNewBest = score > prevBestBeforeRun;
+      gapToBest = Math.max(0, prevBestBeforeRun - score);
+      activeBest = highScore;
     }
-    saveHighScore(highScore);
+
+    const totalGems = progression.getState().totalGems;
+    const revivesLeft = Math.max(0, CONFIG.REVIVE_COSTS.length - revivesUsed);
+    const reviveCost = revivesLeft > 0 ? CONFIG.REVIVE_COSTS[revivesUsed] : 0;
+
     pushHudUpdate();
-    hud?.showGameOver(score, highScore, { gems, maxCombo });
+    hud?.showGameOver(score, runMode === 'daily' ? activeBest : highScore, {
+      gems,
+      maxCombo,
+      deathCause: deathCause || '撞上障礙物',
+      gapToBest,
+      isNewBest,
+      missions: progression.getMissions(),
+      runMode,
+      dailyDateKey,
+      reviveInfo: {
+        revivesLeft,
+        reviveCost,
+        totalGems,
+        canRevive: revivesLeft > 0 && totalGems >= reviveCost,
+      },
+    });
     onGameOver?.();
   }
 
-  function handleNonFatalHit(hitPos, reasonText) {
+  function revive() {
+    if (disposed || status !== 'GAME_OVER') return false;
+    if (revivesUsed >= CONFIG.REVIVE_COSTS.length) return false;
+    const cost = CONFIG.REVIVE_COSTS[revivesUsed];
+    const spent = progression.spendGems(cost);
+    if (!spent.ok) return false;
+
+    revivesUsed += 1;
+    status = 'RUNNING';
+    deathCause = '';
+    hitStopRemaining = 0;
+    manualDuckHeld = false;
+    swipeDuckHeld = false;
+    swipeDuckRemaining = 0;
+    invulnRemaining = CONFIG.REVIVE_INVULN_SEC;
+
+    obstacles.clearAllLethal();
+    weapons.clearEnemyBullets();
+    events.clearMeteors();
+    boss.clearBeams();
+    player.setDead(false);
+    player.setReady(false);
+
+    audio.unlock();
+    audio.playRevive();
+    sceneCtx.addShake(0.35);
+    hud?.hideGameOver();
+    hud?.showCallout(`💎 復活成功！獲得 ${CONFIG.REVIVE_INVULN_SEC.toFixed(1)}s 無敵護體`, 'shield', 1500);
+    pushHudUpdate();
+    renderFrame();
+    return true;
+  }
+
+  function handleNonFatalHit(hitPos, reasonText, causeText = '遭到敵人攻擊') {
     if (invulnRemaining > 0) {
       return false;
     }
     if (shieldActive) {
       shieldActive = false;
-      invulnRemaining = CONFIG.INVULN_AFTER_SHIELD_SEC;
+      invulnRemaining = getShieldStats().invulnSec;
       particles.spawnShieldShatter(hitPos.x, hitPos.y, hitPos.z);
       audio.playShieldBreak();
       sceneCtx.addShake(0.45);
       hud?.showCallout(reasonText || '🛡️ 護盾抵擋！', 'shield', 1100);
       return false;
     }
+    deathCause = causeText;
     hitStopRemaining = 0.05;
     return true;
   }
@@ -449,7 +614,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       bp.getHitbox(obstacleBoxScratch);
       if (boxesOverlap(playerBoxScratch, obstacleBoxScratch)) {
         bp.used = true;
-        boostRemaining = CONFIG.BOOST_DURATION_SEC;
+        boostRemaining = CONFIG.BOOST_DURATION_SEC * getPowerDurationMult();
         bonusScore += CONFIG.BOOST_SCORE;
         audio.playBoostPad();
         particles.spawnGemBurst(pState.x, 0.4, CONFIG.PLAYER_Z, 0x22d3ee);
@@ -494,10 +659,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
         const clearedPtero = obs.type === 'pterosaur' && pState.isDucking;
 
         if ((sameLaneClear && (clearedGround || clearedPtero)) || recentSwitchFromObsLane) {
-          const gained = awardComboEvent(CONFIG.NEAR_MISS_SCORE);
-          if (events.addFever(12)) {
-            onFeverActivated();
-          }
+          const gained = awardComboEvent(CONFIG.NEAR_MISS_SCORE, { feverBase: 12 });
           audio.playNearMiss(combo);
           hud?.showCallout(`CLOSE CALL! x${combo} +${gained}`, 'combo', 950);
         }
@@ -546,7 +708,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
 
       if (shieldActive) {
         shieldActive = false;
-        invulnRemaining = CONFIG.INVULN_AFTER_SHIELD_SEC;
+        invulnRemaining = getShieldStats().invulnSec;
         const smashed = obstacles.smashById(obs.id);
         particles.spawnShieldShatter(pState.x, pState.y, CONFIG.PLAYER_Z);
         if (smashed) {
@@ -558,6 +720,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
         continue;
       }
 
+      deathCause = formatObstacleDeathCause(obs.type);
       hitStopRemaining = 0.05;
       return true;
     }
@@ -629,6 +792,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
         if (comboTimer <= 0) {
           combo = 1;
           comboTimer = 0;
+          comboTierAwarded = 0;
         }
       }
 
@@ -651,11 +815,12 @@ export function createGame({ container, hud, onGameOver } = {}) {
         hud?.pulseMilestone();
       }
 
-      // Trigger rotating Biome Bosses
+      // Trigger rotating Biome Bosses (defer next threshold until Boss finishes!)
       if (!boss.isActive() && !events.isFeverActive() && score >= nextBossThreshold) {
         bossTierCount += 1;
-        nextBossThreshold += CONFIG.BOSS_SCORE_STEP;
+        nextBossThreshold = Infinity;
         events.clearMeteors();
+        events.deferMeteorAfter(score);
         boss.spawn(bossTierCount);
         audio.playBossWarning();
         hud?.showCallout(`⚠️ 警告！${boss.getStatus().name} 來襲！`, 'combo', 2000);
@@ -713,11 +878,14 @@ export function createGame({ container, hud, onGameOver } = {}) {
         }
       }
 
+      const currentBiome = biomes.getCurrentBiome();
       obstacles.update(dt, effectiveSpeed, runElapsed, collectibles, {
         weapons,
         bossActive: boss.isActive(),
         feverActive: events.isFeverActive(),
         meteorActive: events.isMeteorActive(),
+        biomeId: currentBiome.id,
+        shieldChanceBonus: getShieldStats().chanceBonus,
       });
       boss.update(dt, {
         weapons,
@@ -729,6 +897,19 @@ export function createGame({ container, hud, onGameOver } = {}) {
           } else {
             audio.playMeteorWarn();
           }
+        },
+        onBossAttackWarn: (kind) => {
+          audio.playMeteorWarn();
+          if (kind === 'lowWave') {
+            hud?.showCallout('⚠️ 低空衝擊波！跳躍閃避！', 'combo', 1100);
+          } else if (kind === 'highSweep') {
+            hud?.showCallout('⚠️ 高空橫掃！蹲下閃避！', 'shield', 1100);
+          }
+        },
+        onBossRetreat: () => {
+          nextBossThreshold = score + CONFIG.BOSS_SCORE_STEP;
+          events.deferMeteorAfter(score);
+          hud?.showCallout('💨 Boss 撤退！進入喘息期', 'biome', 1200);
         },
       });
 
@@ -760,13 +941,17 @@ export function createGame({ container, hud, onGameOver } = {}) {
 
       player.getHitbox(playerBoxScratch);
       const isGoldenSkin = progression.getActiveSkin().id === 'golden';
+      const magStats = getMagnetStats();
       const pickups = collectibles.update(
         dt,
         effectiveSpeed,
         runElapsed,
         pState,
         playerBoxScratch,
-        { magnetActive: magnetRemaining > 0 || isGoldenSkin }
+        {
+          magnetActive: magnetRemaining > 0 || isGoldenSkin,
+          magnetRange: magStats.range,
+        }
       );
 
       if (pickups.gems.length > 0) {
@@ -776,6 +961,11 @@ export function createGame({ container, hud, onGameOver } = {}) {
         progression.addGems(count);
         recordMission('gems', count);
         bonusScore += gemVal * count;
+        gemStreakCount += count;
+        if (gemStreakCount >= 3) {
+          gemStreakCount %= 3;
+          awardComboEvent(15, { feverBase: 0 });
+        }
         if (events.addFever(count * 7)) {
           onFeverActivated();
         }
@@ -785,19 +975,20 @@ export function createGame({ container, hud, onGameOver } = {}) {
         }
       }
 
+      const durMult = getPowerDurationMult();
       for (const pu of pickups.powerUps) {
         if (pu.kind === 'raiden') {
           particles.spawnGemBurst(pu.x, pu.y, pu.z, pu.weaponType === 'laser' ? 0x38bdf8 : 0xef4444);
           applyRaidenCapsule(pu.weaponType);
         } else if (pu.kind === 'mushroom') {
-          megaRemaining = CONFIG.MEGA_DURATION_SEC;
+          megaRemaining = CONFIG.MEGA_DURATION_SEC * durMult;
           player.setMega(true);
           audio.playMegaMushroom();
           particles.spawnGemBurst(pu.x, pu.y, pu.z, 0xef4444);
           hud?.showCallout('🍄 巨無霸暴走！碾壓一切！', 'combo', 1400);
         } else if (pu.kind === 'apple') {
           audio.playPowerUp('apple');
-          appleRemaining = CONFIG.APPLE_DURATION_SEC;
+          appleRemaining = CONFIG.APPLE_DURATION_SEC * durMult;
           particles.spawnGemBurst(pu.x, pu.y, pu.z, 0xfacc15);
           hud?.showCallout('🍎 金蘋果狂暴衝刺！', 'smash', 1300);
         } else if (pu.kind === 'shield') {
@@ -807,7 +998,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
           hud?.showCallout('🛡️ 獲得鑽石護盾！', 'shield', 1300);
         } else {
           audio.playPowerUp('magnet');
-          magnetRemaining = CONFIG.MAGNET_DURATION_SEC;
+          magnetRemaining = magStats.duration;
           particles.spawnGemBurst(pu.x, pu.y, pu.z, 0xa855f7);
           hud?.showCallout('🧲 啟動寶石磁鐵！', 'combo', 1300);
         }
@@ -820,6 +1011,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
 
       // Meteor shower & FEVER update
       events.update(dt, {
+        score,
         collectibles,
         playerBox: playerBoxScratch,
         canCrush,
@@ -830,58 +1022,105 @@ export function createGame({ container, hud, onGameOver } = {}) {
           sceneCtx.addShake(0.24);
         },
         onMeteorHitPlayer: (pos) => {
-          if (handleNonFatalHit(pos, '🛡️ 護盾擋下隕石！')) {
+          if (handleNonFatalHit(pos, '🛡️ 護盾擋下隕石！', '被隕石擊中')) {
             lethalHit = true;
           }
         },
       });
 
-      // Boss laser beam hit check
+      // Boss lane lasers & jump/duck sweeps hit check
       if (!lethalHit && !canCrush) {
-        const beamHit = boss.checkBeamHit(playerBoxScratch);
-        if (beamHit && handleNonFatalHit(beamHit, '🛡️ 護盾擋下雷射！')) {
-          lethalHit = true;
+        const atkHit = boss.checkAttackHit(playerBoxScratch);
+        if (atkHit) {
+          const shieldMsg =
+            atkHit.attackType === 'lowWave'
+              ? '🛡️ 護盾擋下衝擊波！'
+              : atkHit.attackType === 'highSweep'
+              ? '🛡️ 護盾擋下橫掃！'
+              : '🛡️ 護盾擋下雷射！';
+          const causeMsg =
+            atkHit.attackType === 'lowWave'
+              ? '被 Boss 低空衝擊波擊中（需跳躍）'
+              : atkHit.attackType === 'highSweep'
+              ? '被 Boss 高空橫掃擊中（需蹲下）'
+              : '被 Boss 雷射光束命中';
+          if (handleNonFatalHit(atkHit, shieldMsg, causeMsg)) {
+            lethalHit = true;
+          }
         }
       }
 
-      // Weapons collision (Boss + Supply Drones destructible; obstacles deflect!)
+      // Weapons collision (Boss + Supply Drones + weapon-matched obstacles!)
       weapons.update(dt, {
         obstacles: obstacles.getActive(),
         drones: obstacles.getDrones(),
         boss,
         playerBox: playerBoxScratch,
         canCrushBullets: canCrush,
+        onHitObstacle: (obs, dmg, pos) => {
+          const res = obstacles.damageById(obs.id, dmg);
+          if (res.destroyed) {
+            const basePts = CONFIG.DESTROY_SCORE[res.type] ?? 40;
+            const gained = awardComboEvent(basePts, { feverBase: 7 });
+            recordMission('destroy', 1);
+            audio.playEnemyDestroy();
+            particles.spawnSmashDebris(res.x, res.y, res.z, res.colorHex, 14);
+            sceneCtx.addShake(0.14);
+            const label =
+              res.type === 'pipe'
+                ? '⚡ 雷射貫穿水管'
+                : res.type === 'pterosaur'
+                ? '🎯 擊落翼龍'
+                : '💥 擊破仙人掌';
+            hud?.showCallout(`${label} x${combo} +${gained}`, 'smash', 900);
+          } else if (res.hit) {
+            audio.playHitEnemy();
+            particles.spawnDeflectSpark(pos.x, pos.y, pos.z);
+          }
+        },
         onDeflectObstacle: (obs, pos) => {
           particles.spawnDeflectSpark(pos.x, pos.y, pos.z);
+          if (obs.type === 'pipe' && pos.type === 'laser' && (pos.level || 1) < 2) {
+            const now = performance.now();
+            if (now - lastPipeHintMs > 6000) {
+              lastPipeHintMs = now;
+              hud?.showCallout('💡 藍雷射 Lv.2 以上可貫穿水管！', 'biome', 1200);
+            }
+          }
         },
         onHitDrone: (drone, dmg, pos) => {
           const res = obstacles.damageDroneById(drone.id, dmg);
           if (res.destroyed) {
-            bonusScore += CONFIG.DRONE_SCORE;
+            const gained = awardComboEvent(CONFIG.DRONE_SCORE, { feverBase: 16 });
             audio.playEnemyDestroy();
             recordMission('drone', 1);
-            if (events.addFever(16)) {
-              onFeverActivated();
-            }
             particles.spawnSmashDebris(res.x, res.y, res.z, 0xfacc15, 16);
             particles.spawnSmashDebris(res.x, res.y, res.z, 0xef4444, 10);
             sceneCtx.addShake(0.2);
             const dropZ = Math.min(-26, res.z - 4);
-            if (Math.random() < 0.65) {
+            if (runRandom() < 0.65) {
               collectibles.spawnRaidenCapsule(res.lane, dropZ);
             } else {
               collectibles.spawnGemLine(res.lane, dropZ, 1.05, 3, 2.5);
             }
-            hud?.showCallout(`📦 擊落補給機！+${CONFIG.DRONE_SCORE}`, 'smash', 1100);
+            hud?.showCallout(`📦 擊落補給機！x${combo} +${gained}`, 'smash', 1100);
           } else if (res.hit) {
             audio.playHitEnemy();
             particles.spawnDeflectSpark(pos.x, pos.y, pos.z);
           }
         },
         onHitBoss: (dmg, pos) => {
-          const res = boss.damage(dmg);
+          const res = boss.damage(dmg, pos);
           if (res.defeated) {
             handleBossDefeated(res, pState.lane);
+          } else if (res.crit) {
+            audio.playCritHit();
+            particles.spawnGemBurst(pos.x, pos.y, pos.z, 0xfacc15);
+            const now = performance.now();
+            if (now - lastCritCalloutMs > 800) {
+              lastCritCalloutMs = now;
+              hud?.showCallout('💥 弱點暴擊 2x！', 'smash', 700);
+            }
           } else {
             audio.playHitEnemy();
             particles.spawnGemBurst(pos.x, pos.y, pos.z, 0x38bdf8);
@@ -892,7 +1131,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
           bonusScore += 10;
         },
         onBulletHitPlayer: (pos) => {
-          if (handleNonFatalHit(pos, '🛡️ 護盾擋下子彈！')) {
+          if (handleNonFatalHit(pos, '🛡️ 護盾擋下子彈！', '被敵方火球擊中')) {
             lethalHit = true;
           }
         },
@@ -926,9 +1165,16 @@ export function createGame({ container, hud, onGameOver } = {}) {
     renderFrame();
   }
 
-  function startRun() {
+  function startRun({ daily = false } = {}) {
     if (disposed || status !== 'READY') return false;
     audio.unlock();
+    configureRngForMode(daily ? 'daily' : 'normal');
+    prevBestBeforeRun =
+      runMode === 'daily' ? progression.getDailyBest(dailyDateKey) : highScore;
+    revivesUsed = 0;
+    deathCause = '';
+    comboTierAwarded = 0;
+    gemStreakCount = 0;
     progression.startRunMissions();
     applySkinAndUpgrades();
     status = 'RUNNING';
@@ -937,6 +1183,9 @@ export function createGame({ container, hud, onGameOver } = {}) {
     hud?.hideStart();
     scheduleHintFade();
     audio.playStart();
+    if (runMode === 'daily') {
+      hud?.showCallout(`📅 每日挑戰 ${dailyDateKey}`, 'biome', 1400);
+    }
     player.jump({ silent: true });
     pushHudUpdate();
     return true;
@@ -1051,7 +1300,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     audio.unlock();
   }
 
-  function restart({ bypassGuard = false } = {}) {
+  function restart({ bypassGuard = false, daily } = {}) {
     if (disposed) return false;
     if (
       status === 'GAME_OVER' &&
@@ -1062,6 +1311,12 @@ export function createGame({ container, hud, onGameOver } = {}) {
     }
 
     audio.unlock();
+    const nextMode = daily === undefined ? runMode : daily ? 'daily' : 'normal';
+    configureRngForMode(nextMode);
+    prevBestBeforeRun =
+      runMode === 'daily' ? progression.getDailyBest(dailyDateKey) : highScore;
+    revivesUsed = 0;
+    deathCause = '';
     progression.startRunMissions();
     status = 'RUNNING';
     runElapsed = 0;
@@ -1075,6 +1330,8 @@ export function createGame({ container, hud, onGameOver } = {}) {
     combo = 1;
     maxCombo = 1;
     comboTimer = 0;
+    comboTierAwarded = 0;
+    gemStreakCount = 0;
     appleRemaining = 0;
     magnetRemaining = 0;
     megaRemaining = 0;
@@ -1167,6 +1424,12 @@ export function createGame({ container, hud, onGameOver } = {}) {
       muted: audio.isMuted(),
       rayTracing: raytracer.isEnabled(),
       fps: currentFps,
+      runMode,
+      dailyDateKey,
+      deathCause,
+      revivesUsed,
+      nextBossThreshold,
+      upgradeLevels: prog.upgrades,
       weapon: Object.freeze({ type: weaponType, level: weaponLevel }),
       autoFire,
       bombs,
@@ -1218,7 +1481,12 @@ export function createGame({ container, hud, onGameOver } = {}) {
     hud?.setRayTracing?.(raytracer.isEnabled());
     hud?.hideGameOver();
     hud?.hideHangar();
-    hud?.showStart();
+    dailyDateKey = getTodayDateKey();
+    hud?.setRunMode?.('normal', dailyDateKey);
+    hud?.showStart({
+      dailyDate: dailyDateKey,
+      dailyBest: progression.getDailyBest(dailyDateKey),
+    });
     hud?.setHintVisible(true);
     pushHudUpdate();
 
@@ -1258,6 +1526,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     start,
     startRun,
     restart,
+    revive,
     openHangar,
     selectSkin,
     buyUpgrade,
