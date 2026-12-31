@@ -320,6 +320,18 @@ export function createAudioController() {
     });
   }
 
+  function playCritHit() {
+    playTone({ freq: 1180, endFreq: 1680, duration: 0.06, type: 'triangle', gain: 0.09, delay: 0 });
+    playTone({ freq: 1560, endFreq: 2090, duration: 0.09, type: 'square', gain: 0.07, delay: 0.045 });
+  }
+
+  function playRevive() {
+    const notes = [392, 494, 587, 784, 988];
+    notes.forEach((f, idx) => {
+      playTone({ freq: f, duration: 0.14, type: 'triangle', gain: 0.11, delay: idx * 0.065 });
+    });
+  }
+
   function isMuted() {
     return muted;
   }
@@ -381,6 +393,8 @@ export function createAudioController() {
     playFeverStart,
     playMissionComplete,
     playUnlock,
+    playCritHit,
+    playRevive,
     dispose,
   };
 }

@@ -204,7 +204,14 @@ export function createCollectibleManager(scene, textures) {
     return spawnPowerUp('mushroom', lane, z);
   }
 
-  function update(dt, speed, runElapsed, playerState, playerBox, { magnetActive = false } = {}) {
+  function update(
+    dt,
+    speed,
+    runElapsed,
+    playerState,
+    playerBox,
+    { magnetActive = false, magnetRange = CONFIG.MAGNET_RANGE } = {}
+  ) {
     const safeDt = Math.max(0, Math.min(dt, 0.05));
     const dz = Math.max(0, speed) * safeDt;
     const collectedGems = [];
@@ -232,7 +239,7 @@ export function createCollectibleManager(scene, textures) {
       // Magnet pulls nearby gems smoothly toward the dinosaur
       if (entry.category === 'gem' && magnetActive) {
         const dist = Math.hypot(px - entry.x, py - entry.y, pz - entry.z);
-        if (dist < CONFIG.MAGNET_RANGE && entry.z < CONFIG.PLAYER_Z + 4) {
+        if (dist < magnetRange && entry.z < CONFIG.PLAYER_Z + 4) {
           entry.magnetized = true;
           const pullRate = 1 - Math.exp(-12 * safeDt);
           entry.x += (px - entry.x) * pullRate;

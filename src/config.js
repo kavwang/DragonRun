@@ -43,12 +43,19 @@ export const CONFIG = deepFreeze({
     { id: 'golden', name: '黃金戰機龍', cost: 90, desc: '寶石分數 +50% 並自帶微幅吸金', perk: '寶石加成＋吸金', emoji: '👑' },
   ],
 
-  // Permanent Upgrades
+  // Permanent Upgrades (multi-level Lv.1-5 + single unlock perks)
   UPGRADES: [
-    { id: 'doubleJump', name: '空中二段跳', cost: 50, desc: '空中可再跳一次，輕鬆閃避複合彈幕', emoji: '🪽' },
-    { id: 'homingUnlock', name: '雷電追蹤飛彈', cost: 70, desc: '常駐自動發射雙聯追蹤飛彈鎖定 Boss 與補給機', emoji: '🚀' },
-    { id: 'extraBomb', name: '雷電核彈 +1', cost: 45, desc: '每局開局攜帶 2 顆全畫面清場核彈', emoji: '💣' },
+    { id: 'magnetMastery', name: '磁鐵增幅', maxLevel: 5, costs: [25, 45, 70, 100, 140], desc: '每級 +1.6s 持續時間與 +3 吸附範圍', emoji: '🧲' },
+    { id: 'shieldBlessing', name: '護盾祝福', maxLevel: 5, costs: [30, 50, 75, 110, 150], desc: '每級 +5% 護盾機率與 +0.3s 破盾無敵', emoji: '🛡️' },
+    { id: 'powerDuration', name: '道具延時', maxLevel: 5, costs: [25, 45, 70, 105, 145], desc: '每級 +15% 金蘋果/巨無霸/衝刺/飛彈時間', emoji: '⏳' },
+    { id: 'bombCapacity', name: '核彈擴容', maxLevel: 5, costs: [35, 60, 90, 125, 170], desc: '提升開局核彈、攜帶上限與 Boss 傷害', emoji: '💣' },
+    { id: 'doubleJump', name: '空中二段跳', maxLevel: 1, costs: [50], cost: 50, desc: '空中可再跳一次，輕鬆閃避複合彈幕', emoji: '🪽' },
+    { id: 'homingUnlock', name: '雷電追蹤飛彈', maxLevel: 1, costs: [70], cost: 70, desc: '常駐自動發射雙聯追蹤飛彈鎖定 Boss 與補給機', emoji: '🚀' },
   ],
+
+  // Gem revive costs per run
+  REVIVE_COSTS: [15, 35, 70],
+  REVIVE_INVULN_SEC: 2.6,
 
   // 3D Terrain & Dynamic Events
   RAMP_LAUNCH_VY: 22.8,
@@ -66,7 +73,7 @@ export const CONFIG = deepFreeze({
   HOMING_INTERVAL: 0.95,
   HOMING_DAMAGE: 2.5,
   HOMING_TEMP_DURATION_SEC: 12.0,
-  BOMB_MAX: 3,
+  BOMB_MAX: 5,
   BOMB_BOSS_DAMAGE: 18,
   BOMB_CLEAR_SCORE: 40,
 
@@ -76,8 +83,8 @@ export const CONFIG = deepFreeze({
   GEM_SCORE: 25,
   NEAR_MISS_SCORE: 40,
   SMASH_SCORE: 60,
-  COMBO_MAX: 5,
-  COMBO_DECAY_SEC: 4.5,
+  COMBO_MAX: 12,
+  COMBO_DECAY_SEC: 5.0,
   APPLE_DURATION_SEC: 6.0,
   APPLE_SPEED_MULT: 1.25,
   MAGNET_DURATION_SEC: 8.0,
@@ -146,6 +153,7 @@ export const CONFIG = deepFreeze({
     RAMP: { halfWidth: 0.95, minY: 0, maxY: 1.25, halfDepth: 1.6 },
     BOOST_PAD: { halfWidth: 0.95, minY: 0, maxY: 0.65, halfDepth: 1.5 },
     BOULDER: { halfWidth: 0.68, minY: 0, maxY: 1.45, halfDepth: 0.68 },
+    LAVA_CRACK: { halfWidth: 1.05, minY: 0, maxY: 0.45, halfDepth: 1.55 },
     GEM: { halfWidth: 0.72, halfHeight: 0.72, halfDepth: 0.78 },
     POWERUP: { halfWidth: 0.82, halfHeight: 0.82, halfDepth: 0.85 },
   },
