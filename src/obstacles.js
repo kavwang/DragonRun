@@ -136,12 +136,7 @@ export function createObstacleManager(scene, textures) {
       },
       getHitbox(outBox = {}) {
         const spec = entry.hitboxSpec;
-        if (entry.type === 'boulder') {
-          entry.x = Math.sin(safeElapsed * CONFIG.BOULDER_SWAY_SPEED + entry.swayPhase) * CONFIG.LANE_WIDTH;
-          entry.lane = Math.max(-1, Math.min(1, Math.round(entry.x / CONFIG.LANE_WIDTH)));
-          entry.mesh.position.x = entry.x;
-          entry.model.spinMesh.rotation.x += safeDt * 6.5;
-        } else if (entry.type === 'pterosaur') {
+        if (entry.type === 'pterosaur') {
           const yOffset = entry.y - BASE_PTERO_Y;
           outBox.minX = entry.x - spec.halfWidth;
           outBox.maxX = entry.x + spec.halfWidth;
