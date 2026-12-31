@@ -509,12 +509,12 @@ kbd {
   color: #cbd5e1;
 }
 
-/* On-screen mobile touch controls */
+/* On-screen mobile blind-play touch controls (pad / split / off) */
 #touch-controls {
   position: fixed;
   left: max(14px, env(safe-area-inset-left));
   right: max(14px, env(safe-area-inset-right));
-  bottom: max(18px, env(safe-area-inset-bottom));
+  bottom: max(16px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
@@ -522,53 +522,218 @@ kbd {
   z-index: 15;
 }
 
-.touch-cluster {
+.touch-left-area,
+.touch-right-area {
   display: flex;
-  gap: 10px;
   align-items: flex-end;
+  gap: 10px;
+}
+
+.touch-action-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Mode visibility */
+#touch-controls[data-touch-mode="pad"] #lane-slider,
+#touch-controls[data-touch-mode="pad"] .split-jump-duck {
+  display: none;
+}
+
+#touch-controls[data-touch-mode="split"] #thumb-pad {
+  display: none;
+}
+
+#touch-controls[data-touch-mode="off"] {
+  display: none;
+}
+
+/* Mode 1: Circular Thumb Pad */
+.thumb-pad {
+  position: relative;
+  width: 134px;
+  height: 134px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.42) 0%, rgba(15, 23, 42, 0.62) 100%);
+  border: 2.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 0 18px rgba(147, 197, 253, 0.16);
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.thumb-pad.is-active {
+  border-color: rgba(134, 239, 172, 0.85);
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.38), inset 0 0 22px rgba(74, 222, 128, 0.28);
+}
+
+.pad-tick {
+  position: absolute;
+  font-size: 13px;
+  font-weight: 900;
+  color: rgba(248, 250, 252, 0.5);
+  pointer-events: none;
+}
+
+.pad-up { top: 8px; left: 50%; transform: translateX(-50%); }
+.pad-down { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.pad-left { left: 10px; top: 50%; transform: translateY(-50%); }
+.pad-right { right: 10px; top: 50%; transform: translateY(-50%); }
+
+.thumb-knob {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #e0f2fe 0%, #38bdf8 48%, #0369a1 100%);
+  border: 2.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  transition: transform 0.12s ease-out;
+}
+
+.thumb-pad.is-active .thumb-knob {
+  transition: none;
+}
+
+/* Mode 2: 3-Lane Direct Slider Track + Stacked Jump/Duck */
+.lane-slider {
+  position: relative;
+  width: 186px;
+  height: 68px;
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.62);
+  border: 2.5px solid rgba(255, 255, 255, 0.42);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: center;
+  text-align: center;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.lane-seg {
+  font-size: 13px;
+  font-weight: 900;
+  color: rgba(248, 250, 252, 0.62);
+  pointer-events: none;
+  z-index: 2;
+  border-right: 1px dashed rgba(255, 255, 255, 0.22);
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.lane-seg:last-of-type {
+  border-right: none;
+}
+
+.lane-slider-puck {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 4px;
+  width: calc(33.333% - 6px);
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(74, 222, 128, 0.85) 0%, rgba(22, 163, 74, 0.85) 100%);
+  border: 2px solid #dcfce7;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 0.1s ease-out;
+  z-index: 1;
+  pointer-events: none;
+}
+
+.split-jump-duck {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .touch-btn {
-  min-width: 62px;
-  min-height: 62px;
+  position: relative;
+  min-width: 58px;
+  min-height: 58px;
   padding: 0;
   border-radius: 16px;
   border: 2.5px solid rgba(255, 255, 255, 0.42);
-  background: rgba(15, 23, 42, 0.52);
+  background: rgba(15, 23, 42, 0.56);
   color: #f8fafc;
-  font-size: 24px;
+  font-size: 22px;
   font-weight: 900;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   pointer-events: auto;
   touch-action: none;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
-  transition: transform 0.08s ease, background-color 0.08s ease, border-color 0.08s ease;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  transition: transform 0.08s ease, background-color 0.08s ease, border-color 0.08s ease, opacity 0.15s ease;
 }
 
-.touch-btn.touch-jump {
-  background: rgba(34, 197, 94, 0.58);
-  border-color: rgba(187, 247, 208, 0.72);
+.touch-split-jump {
+  width: 82px;
+  height: 58px;
+  font-size: 16px;
+  background: rgba(34, 197, 94, 0.62);
+  border-color: rgba(187, 247, 208, 0.78);
 }
 
-.touch-btn.touch-duck {
-  background: rgba(59, 130, 246, 0.54);
-  border-color: rgba(191, 219, 254, 0.7);
+.touch-split-duck {
+  width: 82px;
+  height: 58px;
+  font-size: 16px;
+  background: rgba(59, 130, 246, 0.58);
+  border-color: rgba(191, 219, 254, 0.76);
+}
+
+.touch-btn.touch-bomb {
+  width: 62px;
+  height: 62px;
+  font-size: 25px;
+  background: rgba(234, 88, 12, 0.66);
+  border-color: rgba(254, 215, 170, 0.85);
 }
 
 .touch-btn.touch-fire {
-  min-width: 52px;
-  min-height: 52px;
+  width: 50px;
+  height: 50px;
   font-size: 20px;
-  background: rgba(239, 68, 68, 0.54);
-  border-color: rgba(254, 202, 202, 0.72);
+  background: rgba(239, 68, 68, 0.56);
+  border-color: rgba(254, 202, 202, 0.75);
+}
+
+.touch-btn.touch-fire.is-auto-dim {
+  opacity: 0.42;
+}
+
+.touch-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #0f172a;
+  color: #fde047;
+  border: 2px solid #facc15;
+  font-size: 12px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .touch-btn.is-pressed,
 .touch-btn:active {
   transform: scale(0.92);
-  background: rgba(250, 204, 21, 0.68);
+  background: rgba(250, 204, 21, 0.74);
   border-color: #fef08a;
 }
 
@@ -696,6 +861,28 @@ body.touch-ui-active #controls-hint {
 
   .touch-cluster {
     gap: 8px;
+  }
+
+  .touch-left-area,
+  .touch-right-area {
+    gap: 8px;
+  }
+
+  .thumb-pad {
+    width: 126px;
+    height: 126px;
+  }
+
+  .lane-slider {
+    width: 170px;
+    height: 64px;
+  }
+
+  .touch-split-jump,
+  .touch-split-duck {
+    width: 74px;
+    height: 54px;
+    font-size: 15px;
   }
 }
 

@@ -32,6 +32,7 @@ export const CONFIG = deepFreeze({
   STORAGE_KEY: 'dragonrun_high_score_v1',
   MUTED_STORAGE_KEY: 'dragonrun_muted_v1',
   SAVE_STORAGE_KEY: 'dragonrun_save_v1',
+  TOUCH_MODE_STORAGE_KEY: 'dragonrun_touch_mode_v1',
 
   // Unlockable Dino Skins & Perks
   SKINS: [

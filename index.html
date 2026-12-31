@@ -72,8 +72,8 @@
           <button id="camera-reset-btn" class="hud-btn" type="button" title="重置鏡頭角度與縮放 (X 或雙擊畫面)">
             ↺ <kbd>X</kbd>
           </button>
-          <button id="touch-toggle-btn" class="hud-btn" type="button" title="顯示/隱藏觸控按鈕" aria-label="顯示/隱藏觸控按鈕">
-            🎮
+          <button id="touch-toggle-btn" class="hud-btn" type="button" title="切換觸控模式 (滑動圓盤 / 左滑軌＋右跳蹲 / 隱藏)" aria-label="切換觸控模式">
+            🎮 <span id="touch-mode-label"></span>
           </button>
           <button id="mute-btn" class="hud-btn" type="button" title="開啟/靜音音效 (M)">
             <span id="mute-icon">🔊</span> <kbd>M</kbd>
@@ -100,16 +100,35 @@
       A/D 換道 • Space 跳躍頂 ? 磚塊 • S 蹲下/速降 • F 自動射擊 / J 開火 • 拖曳轉視角 • V 切視角
     </div>
 
-    <div id="touch-controls" aria-label="觸控操作按鈕" hidden>
-      <div class="touch-cluster touch-left">
-        <button id="btn-left" class="touch-btn" type="button" aria-label="向左換道">◀</button>
-        <button id="btn-right" class="touch-btn" type="button" aria-label="向右換道">▶</button>
+    <div id="touch-controls" data-touch-mode="off" aria-label="觸控操作介面" hidden>
+      <div class="touch-left-area">
+        <div id="thumb-pad" class="thumb-pad" aria-label="拇指滑動搖桿圓盤">
+          <span class="pad-tick pad-up">▲</span>
+          <span class="pad-tick pad-down">▼</span>
+          <span class="pad-tick pad-left">◀</span>
+          <span class="pad-tick pad-right">▶</span>
+          <div id="thumb-knob" class="thumb-knob"></div>
+        </div>
+
+        <div id="lane-slider" class="lane-slider" aria-label="三跑道直接滑軌">
+          <span class="lane-seg">左</span>
+          <span class="lane-seg">中</span>
+          <span class="lane-seg">右</span>
+          <div id="lane-slider-puck" class="lane-slider-puck"></div>
+        </div>
       </div>
-      <div class="touch-cluster touch-right">
-        <button id="btn-bomb" class="touch-btn touch-bomb" type="button" aria-label="雷電核彈">💣</button>
-        <button id="btn-fire" class="touch-btn touch-fire" type="button" aria-label="手動開火">🔥</button>
-        <button id="btn-duck" class="touch-btn touch-duck" type="button" aria-label="蹲下與速降">▼</button>
-        <button id="btn-jump" class="touch-btn touch-jump" type="button" aria-label="跳躍">▲</button>
+
+      <div class="touch-right-area">
+        <div class="split-jump-duck">
+          <button id="btn-jump-split" class="touch-btn touch-split-jump" type="button" aria-label="跳躍">▲ 跳</button>
+          <button id="btn-duck-split" class="touch-btn touch-split-duck" type="button" aria-label="蹲下與速降">▼ 蹲</button>
+        </div>
+        <div class="touch-action-stack">
+          <button id="btn-bomb" class="touch-btn touch-bomb" type="button" aria-label="雷電核彈">
+            💣<span id="touch-bomb-badge" class="touch-badge">1</span>
+          </button>
+          <button id="btn-fire" class="touch-btn touch-fire" type="button" aria-label="手動開火">🔥</button>
+        </div>
       </div>
     </div>
 
@@ -125,10 +144,9 @@
           <span class="desktop-tip"><kbd>S</kbd> 蹲下/速降</span>
           <span class="desktop-tip"><kbd>F</kbd> 自動射擊 / <kbd>J</kbd> 開火</span>
           <span class="desktop-tip">拖曳/滾輪 視角</span>
-          <span class="mobile-tip">左右滑動／◀▶ 換道</span>
-          <span class="mobile-tip">上滑／▲ 跳躍頂 ? 磚塊</span>
-          <span class="mobile-tip">下滑／▼ 蹲下與速降</span>
-          <span class="mobile-tip">雙指縮放與旋轉 3D 視角</span>
+          <span class="mobile-tip">圓盤或全螢幕連續滑動（免抬手）</span>
+          <span class="mobile-tip">右上 🎮 可切換「左滑軌＋右跳蹲」</span>
+          <span class="mobile-tip">雙指捏合縮放與旋轉 3D 視角</span>
         </div>
       </div>
     </div>

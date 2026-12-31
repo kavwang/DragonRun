@@ -80,11 +80,12 @@ export function createSceneContext(
   let pointerStartY = 0;
   let totalDragDist = 0;
 
-  // Touch gesture tracking (1-finger swipe gameplay, 2-finger pinch/orbit camera)
+  // Touch gesture tracking (1-finger continuous chain-swipe gameplay, 2-finger pinch/orbit camera)
   const activeTouches = new Map();
-  let touchSwipeStart = null;
-  let touchSwipeTriggered = false;
-  let touchSwipedDir = null;
+  let touchStartPos = null;
+  let touchAnchor = null;
+  let touchSwipeFired = false;
+  let touchHoldingDown = false;
   let pinchPrevDist = 0;
   let pinchPrevMidX = 0;
   let pinchPrevMidY = 0;
@@ -281,16 +282,22 @@ export function createSceneContext(
         // Ignore capture errors
       }
       if (activeTouches.size === 1) {
-        touchSwipeStart = { x: event.clientX, y: event.clientY };
-        touchSwipeTriggered = false;
-        touchSwipedDir = null;
+        touchStartPos = { x: event.clientX, y: event.clientY };
+        touchAnchor = { x: event.clientX, y: event.clientY };
+        touchSwipeFired = false;
+        touchHoldingDown = false;
       } else if (activeTouches.size === 2) {
+        if (touchHoldingDown) {
+          onSwipeEnd?.('down');
+          touchHoldingDown = false;
+        }
         const m = getTwoTouchMetrics();
         pinchPrevDist = m.dist;
         pinchPrevMidX = m.midX;
         pinchPrevMidY = m.midY;
-        touchSwipeStart = null;
-        touchSwipeTriggered = true;
+        touchStartPos = null;
+        touchAnchor = null;
+        touchSwipeFired = true;
       }
       return;
     }
@@ -345,18 +352,28 @@ export function createSceneContext(
         return;
       }
 
-      if (activeTouches.size === 1 && touchSwipeStart && !touchSwipeTriggered) {
-        const dx = event.clientX - touchSwipeStart.x;
-        const dy = event.clientY - touchSwipeStart.y;
-        const threshold = 32;
-        if (Math.hypot(dx, dy) >= threshold) {
-          touchSwipeTriggered = true;
+      if (activeTouches.size === 1 && touchAnchor) {
+        const dx = event.clientX - touchAnchor.x;
+        const dy = event.clientY - touchAnchor.y;
+        const dist = Math.hypot(dx, dy);
+        const threshold = 26;
+        if (dist >= threshold) {
+          touchSwipeFired = true;
+          let dir;
           if (Math.abs(dx) >= Math.abs(dy)) {
-            touchSwipedDir = dx > 0 ? 'right' : 'left';
+            dir = dx > 0 ? 'right' : 'left';
           } else {
-            touchSwipedDir = dy > 0 ? 'down' : 'up';
+            dir = dy > 0 ? 'down' : 'up';
           }
-          onSwipe?.(touchSwipedDir);
+          if (dir === 'down') {
+            touchHoldingDown = true;
+          } else if (dir === 'up' && touchHoldingDown) {
+            onSwipeEnd?.('down');
+            touchHoldingDown = false;
+          }
+          onSwipe?.(dir);
+          // Reset anchor without requiring finger lift for fluid chained swipes
+          touchAnchor = { x: event.clientX, y: event.clientY };
         }
       }
       return;
@@ -396,21 +413,24 @@ export function createSceneContext(
         // Ignore capture errors
       }
       if (activeTouches.size === 0) {
-        if (!touchSwipeTriggered && touchSwipeStart) {
-          const tapDist = Math.hypot(prev.x - touchSwipeStart.x, prev.y - touchSwipeStart.y);
+        if (!touchSwipeFired && touchStartPos) {
+          const tapDist = Math.hypot(prev.x - touchStartPos.x, prev.y - touchStartPos.y);
           if (tapDist < 12) {
             onCanvasTap?.();
           }
         }
-        if (touchSwipedDir) {
-          onSwipeEnd?.(touchSwipedDir);
+        if (touchHoldingDown) {
+          onSwipeEnd?.('down');
+          touchHoldingDown = false;
         }
-        touchSwipeStart = null;
-        touchSwipeTriggered = false;
-        touchSwipedDir = null;
+        touchStartPos = null;
+        touchAnchor = null;
+        touchSwipeFired = false;
         pinchPrevDist = 0;
       } else if (activeTouches.size === 1) {
         pinchPrevDist = 0;
+        const remaining = Array.from(activeTouches.values())[0];
+        touchAnchor = { x: remaining.x, y: remaining.y };
       }
       return;
     }

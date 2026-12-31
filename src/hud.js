@@ -24,11 +24,12 @@ export function createHud({
   onBuyUpgrade,
   onLeft,
   onRight,
+  onSetLane,
   onJump,
   onDuckChange,
   onManualFireChange,
   onUserGesture,
-  onToggleTouchControls,
+  onTouchModeChange,
 } = {}) {
   const scorePillEl = document.getElementById('score-pill');
   const scoreEl = document.getElementById('score-value');
@@ -53,11 +54,15 @@ export function createHud({
   const autofireBtnEl = document.getElementById('autofire-btn');
   const autofireLabelEl = document.getElementById('autofire-label');
   const touchToggleBtnEl = document.getElementById('touch-toggle-btn');
+  const touchModeLabelEl = document.getElementById('touch-mode-label');
   const touchControlsEl = document.getElementById('touch-controls');
-  const btnLeftEl = document.getElementById('btn-left');
-  const btnRightEl = document.getElementById('btn-right');
-  const btnJumpEl = document.getElementById('btn-jump');
-  const btnDuckEl = document.getElementById('btn-duck');
+  const thumbPadEl = document.getElementById('thumb-pad');
+  const thumbKnobEl = document.getElementById('thumb-knob');
+  const laneSliderEl = document.getElementById('lane-slider');
+  const laneSliderPuckEl = document.getElementById('lane-slider-puck');
+  const btnJumpSplitEl = document.getElementById('btn-jump-split');
+  const btnDuckSplitEl = document.getElementById('btn-duck-split');
+  const touchBombBadgeEl = document.getElementById('touch-bomb-badge');
   const btnFireEl = document.getElementById('btn-fire');
   const bossBarEl = document.getElementById('boss-bar');
   const bossNameEl = document.getElementById('boss-name');
@@ -207,6 +212,9 @@ export function createHud({
     }
     if (autofireLabelEl) {
       autofireLabelEl.textContent = autoFire ? '自動' : '手動';
+    }
+    if (btnFireEl) {
+      btnFireEl.classList.toggle('is-auto-dim', Boolean(autoFire));
     }
   }
 
@@ -360,6 +368,9 @@ export function createHud({
     if (bombCountEl) {
       bombCountEl.textContent = String(n);
     }
+    if (touchBombBadgeEl) {
+      touchBombBadgeEl.textContent = String(n);
+    }
     if (bombBtnEl) {
       bombBtnEl.disabled = n <= 0;
       bombBtnEl.style.opacity = n <= 0 ? '0.5' : '1';
@@ -468,9 +479,37 @@ export function createHud({
     }
   }
 
-  function setTouchControlsVisible(visible) {
-    const show = Boolean(visible);
+  function haptic(ms = 10) {
+    try {
+      navigator.vibrate?.(ms);
+    } catch {
+      // Ignore unsupported vibrate
+    }
+  }
+
+  const isCoarseDevice = Boolean(
+    window.matchMedia?.('(pointer: coarse)')?.matches ||
+      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
+  );
+
+  function loadInitialTouchMode() {
+    try {
+      const saved = window.localStorage.getItem(CONFIG.TOUCH_MODE_STORAGE_KEY);
+      if (saved === 'pad' || saved === 'split' || saved === 'off') {
+        return saved;
+      }
+    } catch {}
+    return isCoarseDevice ? 'pad' : 'off';
+  }
+
+  const MODE_LABELS = { pad: '圓盤', split: '滑軌', off: '' };
+  let touchMode = loadInitialTouchMode();
+
+  function setTouchMode(mode, { persist = true } = {}) {
+    touchMode = mode === 'pad' || mode === 'split' ? mode : 'off';
+    const show = touchMode !== 'off';
     if (touchControlsEl) {
+      touchControlsEl.dataset.touchMode = touchMode;
       touchControlsEl.hidden = !show;
     }
     document.body.classList.toggle('touch-ui-active', show);
@@ -478,23 +517,206 @@ export function createHud({
       touchToggleBtnEl.classList.toggle('is-on', show);
       touchToggleBtnEl.setAttribute('aria-pressed', String(show));
     }
+    if (touchModeLabelEl) {
+      touchModeLabelEl.textContent = MODE_LABELS[touchMode];
+    }
+    if (persist) {
+      try {
+        window.localStorage.setItem(CONFIG.TOUCH_MODE_STORAGE_KEY, touchMode);
+      } catch {}
+    }
+    return touchMode;
   }
 
-  let touchVisible = Boolean(
-    window.matchMedia?.('(pointer: coarse)')?.matches ||
-      (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
-  );
-  setTouchControlsVisible(touchVisible);
+  function getTouchMode() {
+    return touchMode;
+  }
+
+  function setTouchControlsVisible(visible) {
+    return setTouchMode(visible ? 'pad' : 'off');
+  }
+
+  function updateLaneSlider(lane = 0) {
+    if (!laneSliderPuckEl) return;
+    const idx = Math.max(0, Math.min(2, Math.round(lane) + 1));
+    // Each segment is 1/3 of slider width
+    laneSliderPuckEl.style.transform = `translateX(${idx * 100}%)`;
+  }
+
+  setTouchMode(touchMode, { persist: false });
+  updateLaneSlider(0);
 
   function handleTouchToggleClick() {
     touchToggleBtnEl?.blur();
-    touchVisible = !touchVisible;
-    setTouchControlsVisible(touchVisible);
-    onToggleTouchControls?.(touchVisible);
+    const order = ['pad', 'split', 'off'];
+    const next = order[(order.indexOf(touchMode) + 1) % order.length];
+    setTouchMode(next);
+    onUserGesture?.();
+    onTouchModeChange?.(next);
   }
 
-  // Multi-touch bindings for on-screen buttons
+  // Multi-touch bindings
   const touchCleanup = [];
+
+  // 1. Thumb Pad (circular continuous chain-swipe + hold-down duck)
+  if (thumbPadEl && thumbKnobEl) {
+    let padPointerId = null;
+    let padCenterX = 0;
+    let padCenterY = 0;
+    let padAnchorX = 0;
+    let padAnchorY = 0;
+    let padDucking = false;
+
+    const resetPad = () => {
+      padPointerId = null;
+      thumbPadEl.classList.remove('is-active');
+      thumbKnobEl.style.transform = 'translate(0px, 0px)';
+      if (padDucking) {
+        padDucking = false;
+        onDuckChange?.(false);
+      }
+    };
+
+    const onPadDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      padPointerId = e.pointerId;
+      try { thumbPadEl.setPointerCapture(e.pointerId); } catch {}
+      const rect = thumbPadEl.getBoundingClientRect();
+      padCenterX = rect.left + rect.width * 0.5;
+      padCenterY = rect.top + rect.height * 0.5;
+      padAnchorX = e.clientX;
+      padAnchorY = e.clientY;
+      thumbPadEl.classList.add('is-active');
+      onUserGesture?.();
+      haptic(8);
+      onPadMove(e);
+    };
+
+    const onPadMove = (e) => {
+      if (e.pointerId !== padPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+
+      // Update movable knob clamped to radius 40px
+      const cx = e.clientX - padCenterX;
+      const cy = e.clientY - padCenterY;
+      const cDist = Math.hypot(cx, cy);
+      const maxR = 40;
+      const kScale = cDist > maxR ? maxR / cDist : 1;
+      thumbKnobEl.style.transform = `translate(${cx * kScale}px, ${cy * kScale}px)`;
+
+      // Hold-down duck zone while thumb stays pulled down
+      const wantDuck = cy > 24 && Math.abs(cy) >= Math.abs(cx) * 0.85;
+      if (wantDuck && !padDucking) {
+        padDucking = true;
+        onDuckChange?.(true);
+        haptic(8);
+      } else if (!wantDuck && padDucking) {
+        padDucking = false;
+        onDuckChange?.(false);
+      }
+
+      // Continuous chain-swipe from anchor (no finger lift required!)
+      const dx = e.clientX - padAnchorX;
+      const dy = e.clientY - padAnchorY;
+      if (Math.hypot(dx, dy) >= 24) {
+        if (Math.abs(dx) >= Math.abs(dy)) {
+          if (dx > 0) onRight?.();
+          else onLeft?.();
+          haptic(10);
+        } else if (dy < 0) {
+          onJump?.();
+          haptic(12);
+        }
+        padAnchorX = e.clientX;
+        padAnchorY = e.clientY;
+      }
+    };
+
+    const onPadUp = (e) => {
+      if (e.pointerId !== padPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { thumbPadEl.releasePointerCapture(e.pointerId); } catch {}
+      resetPad();
+    };
+
+    thumbPadEl.addEventListener('pointerdown', onPadDown);
+    thumbPadEl.addEventListener('pointermove', onPadMove);
+    thumbPadEl.addEventListener('pointerup', onPadUp);
+    thumbPadEl.addEventListener('pointercancel', onPadUp);
+    thumbPadEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    touchCleanup.push(() => {
+      thumbPadEl.removeEventListener('pointerdown', onPadDown);
+      thumbPadEl.removeEventListener('pointermove', onPadMove);
+      thumbPadEl.removeEventListener('pointerup', onPadUp);
+      thumbPadEl.removeEventListener('pointercancel', onPadUp);
+    });
+  }
+
+  // 2. 3-Lane Direct Slider Track (left/center/right direct lane mapping)
+  if (laneSliderEl) {
+    let sliderPointerId = null;
+    let lastSliderLane = 0;
+
+    const applySliderAt = (clientX) => {
+      const rect = laneSliderEl.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const ratio = (clientX - rect.left) / rect.width;
+      let target = lastSliderLane;
+      if (ratio < 0.34 - (lastSliderLane === -1 ? -0.04 : 0.02)) {
+        target = -1;
+      } else if (ratio > 0.66 + (lastSliderLane === 1 ? -0.04 : 0.02)) {
+        target = 1;
+      } else if (ratio >= 0.35 && ratio <= 0.65) {
+        target = 0;
+      }
+      if (target !== lastSliderLane || sliderPointerId !== null) {
+        if (target !== lastSliderLane) haptic(10);
+        lastSliderLane = target;
+        updateLaneSlider(target);
+        onSetLane?.(target);
+      }
+    };
+
+    const onSliderDown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      sliderPointerId = e.pointerId;
+      try { laneSliderEl.setPointerCapture(e.pointerId); } catch {}
+      onUserGesture?.();
+      applySliderAt(e.clientX);
+    };
+
+    const onSliderMove = (e) => {
+      if (e.pointerId !== sliderPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      applySliderAt(e.clientX);
+    };
+
+    const onSliderUp = (e) => {
+      if (e.pointerId !== sliderPointerId) return;
+      e.preventDefault();
+      e.stopPropagation();
+      try { laneSliderEl.releasePointerCapture(e.pointerId); } catch {}
+      sliderPointerId = null;
+    };
+
+    laneSliderEl.addEventListener('pointerdown', onSliderDown);
+    laneSliderEl.addEventListener('pointermove', onSliderMove);
+    laneSliderEl.addEventListener('pointerup', onSliderUp);
+    laneSliderEl.addEventListener('pointercancel', onSliderUp);
+    laneSliderEl.addEventListener('contextmenu', (e) => e.preventDefault());
+    touchCleanup.push(() => {
+      laneSliderEl.removeEventListener('pointerdown', onSliderDown);
+      laneSliderEl.removeEventListener('pointermove', onSliderMove);
+      laneSliderEl.removeEventListener('pointerup', onSliderUp);
+      laneSliderEl.removeEventListener('pointercancel', onSliderUp);
+    });
+  }
+
   function bindTouchButton(el, { onDown, onUp } = {}) {
     if (!el) return;
     const activeIds = new Set();
@@ -504,6 +726,7 @@ export function createHud({
       activeIds.add(e.pointerId);
       el.classList.add('is-pressed');
       onUserGesture?.();
+      haptic(8);
       onDown?.();
     };
     const up = (e) => {
@@ -529,10 +752,8 @@ export function createHud({
     });
   }
 
-  bindTouchButton(btnLeftEl, { onDown: () => onLeft?.() });
-  bindTouchButton(btnRightEl, { onDown: () => onRight?.() });
-  bindTouchButton(btnJumpEl, { onDown: () => onJump?.() });
-  bindTouchButton(btnDuckEl, {
+  bindTouchButton(btnJumpSplitEl, { onDown: () => onJump?.() });
+  bindTouchButton(btnDuckSplitEl, {
     onDown: () => onDuckChange?.(true),
     onUp: () => onDuckChange?.(false),
   });
@@ -587,6 +808,9 @@ export function createHud({
     hideHangar,
     isHangarOpen,
     setTouchControlsVisible,
+    setTouchMode,
+    getTouchMode,
+    updateLaneSlider,
     setMuted,
     showCallout,
     pulseMilestone,

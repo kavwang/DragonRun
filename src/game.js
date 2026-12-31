@@ -220,6 +220,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     hud?.updateBoss(boss.getStatus());
     hud?.updateFever(events.getFeverRatio(), events.isFeverActive());
     hud?.updateBombs(bombs);
+    hud?.updateLaneSlider?.(player.getState().lane);
   }
 
   function awardComboEvent(basePoints) {
@@ -937,6 +938,13 @@ export function createGame({ container, hud, onGameOver } = {}) {
     }
   }
 
+  function setLane(targetLane) {
+    if (status === 'RUNNING') {
+      audio.unlock();
+      player.setLane(targetLane);
+    }
+  }
+
   function jump() {
     if (status === 'READY' && !hud?.isHangarOpen?.()) {
       startRun();
@@ -1096,6 +1104,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       cameraPreset: orbit.presetId,
       cameraPresetLabel: orbit.presetLabel,
       orbit,
+      touchMode: hud?.getTouchMode?.() ?? 'off',
       muted: audio.isMuted(),
       weapon: Object.freeze({ type: weaponType, level: weaponLevel }),
       autoFire,
@@ -1193,6 +1202,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     getSnapshot,
     dispose,
     switchLane,
+    setLane,
     jump,
     setDuck,
     setManualFire,

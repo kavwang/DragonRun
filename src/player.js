@@ -99,6 +99,20 @@ export function createPlayer(
     }
   }
 
+  function setLane(targetLane) {
+    if (isDead || isReady || !Number.isFinite(targetLane)) {
+      return;
+    }
+    const clamped = Math.max(CONFIG.LANE_MIN, Math.min(CONFIG.LANE_MAX, Math.round(targetLane)));
+    if (clamped !== lane) {
+      const step = clamped > lane ? 1 : -1;
+      lastLane = lane;
+      lane = clamped;
+      lastLaneSwitchAt = performance.now();
+      onLaneSwitch?.(lane, step);
+    }
+  }
+
   function jump(opts) {
     if (isDead || isReady) {
       return;
@@ -308,6 +322,7 @@ export function createPlayer(
 
   return {
     switchLane,
+    setLane,
     jump,
     launch,
     setDoubleJumpEnabled,

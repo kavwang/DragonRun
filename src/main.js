@@ -49,6 +49,9 @@ const hud = createHud({
   onRight: () => {
     game?.switchLane(1);
   },
+  onSetLane: (lane) => {
+    game?.setLane(lane);
+  },
   onJump: () => {
     game?.jump();
   },
@@ -61,8 +64,15 @@ const hud = createHud({
   onUserGesture: () => {
     game?.unlockAudio();
   },
-  onToggleTouchControls: () => {
+  onTouchModeChange: (mode) => {
     game?.unlockAudio();
+    const label =
+      mode === 'pad'
+        ? '🎮 滑動搖桿圓盤'
+        : mode === 'split'
+        ? '🎮 左滑軌＋右跳蹲'
+        : '🎮 全螢幕極簡手勢';
+    hud?.showCallout(label, 'biome', 1000);
   },
 });
 
