@@ -23,6 +23,8 @@ export const BIOMES = Object.freeze([
     starOpacity: 0.0,
     starColor: 0xffffff,
     nightGlow: 0.0,
+    fogNear: 52,
+    fogFar: 138,
   }),
   Object.freeze({
     id: 'mesa',
@@ -45,6 +47,8 @@ export const BIOMES = Object.freeze([
     starOpacity: 0.25,
     starColor: 0xffe4c4,
     nightGlow: 0.2,
+    fogNear: 48,
+    fogFar: 132,
   }),
   Object.freeze({
     id: 'night',
@@ -67,6 +71,8 @@ export const BIOMES = Object.freeze([
     starOpacity: 1.0,
     starColor: 0xf8fafc,
     nightGlow: 1.0,
+    fogNear: 24,
+    fogFar: 72,
   }),
   Object.freeze({
     id: 'nether',
@@ -89,6 +95,8 @@ export const BIOMES = Object.freeze([
     starOpacity: 0.95,
     starColor: 0xfb923c,
     nightGlow: 1.0,
+    fogNear: 38,
+    fogFar: 104,
   }),
 ]);
 
@@ -145,6 +153,8 @@ export function createBiomeController(sceneCtx, track) {
   let currentIndex = 0;
   let nightFactor = BIOMES[0].nightGlow;
   let animElapsed = 0;
+  let fogNear = BIOMES[0].fogNear;
+  let fogFar = BIOMES[0].fogFar;
 
   // Current interpolated color instances (zero per-frame allocations)
   const skyColor = new THREE.Color(BIOMES[0].sky);
@@ -167,6 +177,8 @@ export function createBiomeController(sceneCtx, track) {
     scene.background.copy(skyColor);
     if (scene.fog) {
       scene.fog.color.copy(skyColor);
+      scene.fog.near = fogNear;
+      scene.fog.far = fogFar;
     }
     if (hemiLight) {
       hemiLight.color.copy(hemiSkyColor);
@@ -210,6 +222,8 @@ export function createBiomeController(sceneCtx, track) {
     starMat.opacity = b.starOpacity;
     starColor.setHex(b.starColor);
     nightFactor = b.nightGlow;
+    fogNear = b.fogNear;
+    fogFar = b.fogFar;
     applyNow();
   }
 
@@ -252,6 +266,8 @@ export function createBiomeController(sceneCtx, track) {
     starMat.opacity += (b.starOpacity - starMat.opacity) * alpha;
     starColor.lerp(tmpColor.setHex(b.starColor), alpha);
     nightFactor += (b.nightGlow - nightFactor) * alpha;
+    fogNear += (b.fogNear - fogNear) * alpha;
+    fogFar += (b.fogFar - fogFar) * alpha;
 
     // Gentle twinkle / nether ember rise
     if (starMat.opacity > 0.03) {
@@ -279,6 +295,10 @@ export function createBiomeController(sceneCtx, track) {
     return nightFactor;
   }
 
+  function getFogRange() {
+    return { near: fogNear, far: fogFar };
+  }
+
   function reset() {
     animElapsed = 0;
     snapToBiome(0);
@@ -302,6 +322,7 @@ export function createBiomeController(sceneCtx, track) {
     update,
     getCurrentBiome,
     getNightFactor,
+    getFogRange,
     reset,
     dispose,
   };

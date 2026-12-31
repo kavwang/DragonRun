@@ -62,6 +62,8 @@ uniform float uScrollZ;
 uniform float uTime;
 uniform float uNightFactor;
 uniform float uNetherFactor;
+uniform float uFogNear;
+uniform float uFogFar;
 
 uniform int uLightCount;
 uniform vec3 uLightPos[${MAX_LIGHTS}];
@@ -408,7 +410,7 @@ void main() {
     }
 
     // Distance atmospheric fog matched to current biome
-    float fogFactor = smoothstep(52.0, 148.0, h1.t);
+    float fogFactor = smoothstep(uFogNear, uFogFar, h1.t);
     col = mix(col, linSkyH, fogFactor);
   }
 
@@ -590,6 +592,8 @@ export function createRayTracer(renderer, textures = null) {
     uTime: { value: 0 },
     uNightFactor: { value: 0 },
     uNetherFactor: { value: 0 },
+    uFogNear: { value: 52 },
+    uFogFar: { value: 148 },
     uLightCount: { value: 0 },
     uLightPos: { value: lightPos },
     uLightColor: { value: lightColor },
@@ -676,6 +680,7 @@ export function createRayTracer(renderer, textures = null) {
     scene,
     biome,
     nightFactor = 0,
+    fogRange = null,
     distance = 0,
     elapsed = 0,
     playerState,
@@ -715,6 +720,8 @@ export function createRayTracer(renderer, textures = null) {
     const isNether = bId === 'nether' ? 1 : 0;
     uniforms.uNightFactor.value = nightFactor;
     uniforms.uNetherFactor.value = isNether;
+    uniforms.uFogNear.value = Number.isFinite(fogRange?.near) ? fogRange.near : 52;
+    uniforms.uFogFar.value = Number.isFinite(fogRange?.far) ? fogRange.far : 148;
     if (scene?.background) {
       tmpColor.copy(scene.background);
       uniforms.uSkyHorizon.value.set(tmpColor.r, tmpColor.g, tmpColor.b);
@@ -818,13 +825,17 @@ export function createRayTracer(renderer, textures = null) {
         ? [0.65, 0.35, 0.25]
         : [1.0, 0.52, 0.62];
       const coreCol =
-        bossVisual.id === 'ender' ? [0.92, 0.30, 0.96] : [1.0, 0.35, 0.12];
+        bossVisual.critFlash > 0.1
+          ? [1.0, 0.96, 0.65]
+          : bossVisual.id === 'ender'
+          ? [0.92, 0.30, 0.96]
+          : [1.0, 0.35, 0.12];
 
       pushBox(bx, by, bz, 3.0, 1.8, 3.0, bodyCol, 0.35, flash ? 0.8 : 0.0, TEX_NONE);
       pushBox(bx - 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, wingCol, 0.25, 0.0, wingTex);
       pushBox(bx + 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, wingCol, 0.25, 0.0, wingTex);
-      pushBox(bx, by, bz + 1.65, 1.2, 0.9, 0.3, coreCol, 0.4, 1.2, TEX_NONE);
-      pushLight(bx, by + 0.2, bz + 1.8, coreCol, 4.0);
+      pushBox(bx, by, bz + 1.65, 1.2, 0.9, 0.3, coreCol, 0.4, bossVisual.critFlash > 0.1 ? 1.8 : 1.2, TEX_NONE);
+      pushLight(bx, by + 0.2, bz + 1.8, coreCol, bossVisual.critFlash > 0.1 ? 6.0 : 4.0);
 
       for (const bm of bossVisual.beams || []) {
         const bc = hexToRgbArray(bm.color || 0xd946ef);
@@ -833,6 +844,16 @@ export function createRayTracer(renderer, textures = null) {
           pushLight(bm.x, 1.5, -8, bc, 4.5);
         } else {
           pushBox(bm.x, 0.05, -14, 1.2, 0.08, 40, bc, 0.1, 1.0, TEX_NONE);
+        }
+      }
+
+      for (const sw of bossVisual.sweeps || []) {
+        const sc = hexToRgbArray(sw.color || 0xf97316);
+        if (sw.phase === 'TRAVEL') {
+          pushBox(0, sw.y, sw.z, 9.2, 0.88, 0.85, sc, 0.15, 1.5, TEX_NONE);
+          pushLight(0, sw.y, sw.z, sc, 4.2);
+        } else {
+          pushBox(0, sw.y, sw.z, 9.2, 0.14, 0.55, sc, 0.1, 1.1, TEX_NONE);
         }
       }
     }
@@ -927,6 +948,9 @@ export function createRayTracer(renderer, textures = null) {
       if (obs.type === 'pipe') {
         pushBox(obs.x, 0.64, obs.z, 1.16, 1.28, 1.16, [1, 1, 1], 0.36, 0.0, TEX_PIPE);
         pushBox(obs.x, 1.50, obs.z, 1.42, 0.44, 1.42, [0.95, 1.0, 0.97], 0.42, 0.0, TEX_PIPE);
+      } else if (obs.type === 'lava') {
+        pushBox(obs.x, 0.08, obs.z, 2.3, 0.14, 3.5, [1, 0.92, 0.8], 0.12, 0.95, TEX_FIREBALL);
+        pushLight(obs.x, 0.9, obs.z, [1.0, 0.38, 0.08], 2.8);
       } else if (obs.type === 'boulder') {
         pushBox(obs.x, 0.72, obs.z, 1.22, 1.22, 1.22, [0.68, 0.64, 0.60], 0.12, 0.08, TEX_EMPTY_BLOCK);
         pushBox(obs.x, 0.72, obs.z, 0.74, 0.74, 1.36, [0.98, 0.45, 0.09], 0.2, 0.95, TEX_NONE);

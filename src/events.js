@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CONFIG, laneToX } from './config.js';
 import { createMeteorModel } from './voxelModels.js';
 import { boxesOverlap } from './collision.js';
+import { runRandom } from './rng.js';
 
 const METEOR_POOL_SIZE = 8;
 
@@ -78,19 +79,19 @@ export function createEventManager(scene, textures) {
     const lanes = [-1, 0, 1];
     // Pick 1 or 2 lanes (never all 3!)
     for (let i = lanes.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(runRandom() * (i + 1));
       const tmp = lanes[i];
       lanes[i] = lanes[j];
       lanes[j] = tmp;
     }
-    const count = Math.random() < 0.55 ? 1 : 2;
+    const count = runRandom() < 0.55 ? 1 : 2;
     let spawned = 0;
     for (let i = 0; i < count; i += 1) {
       if (meteorPool.length === 0) break;
       const m = meteorPool.pop();
       m.lane = lanes[i];
       m.x = laneToX(m.lane);
-      m.z = CONFIG.PLAYER_Z - (Math.random() < 0.5 ? 0 : 1.6);
+      m.z = CONFIG.PLAYER_Z - (runRandom() < 0.5 ? 0 : 1.6);
       m.y = 26;
       m.elapsed = 0;
       m.duration = CONFIG.METEOR_WARN_SEC;
@@ -105,12 +106,22 @@ export function createEventManager(scene, textures) {
     }
   }
 
+  function deferMeteorAfter(score, gap = CONFIG.METEOR_SCORE_INTERVAL) {
+    const safeScore = Math.max(0, Number.isFinite(score) ? score : 0);
+    if (nextMeteorScore === Infinity) {
+      nextMeteorScore = safeScore + gap;
+    } else {
+      nextMeteorScore = Math.max(nextMeteorScore, safeScore + gap);
+    }
+  }
+
   function maybeTriggerMeteor(score, { bossActive = false } = {}) {
     if (bossActive || feverRemaining > 0 || meteorTimer > 0) {
       return false;
     }
     if (score >= nextMeteorScore) {
-      nextMeteorScore += CONFIG.METEOR_SCORE_INTERVAL;
+      // Do not advance early; defer until shower completes
+      nextMeteorScore = Infinity;
       meteorTimer = CONFIG.METEOR_DURATION_SEC;
       meteorSpawnCd = 0.4;
       return true;
@@ -131,6 +142,7 @@ export function createEventManager(scene, textures) {
   function update(
     dt,
     {
+      score = 0,
       collectibles = null,
       playerBox = null,
       canCrush = false,
@@ -160,6 +172,9 @@ export function createEventManager(scene, textures) {
       if (meteorSpawnCd <= 0) {
         spawnMeteorWave(onMeteorWarn);
         meteorSpawnCd = 1.65;
+      }
+      if (meteorTimer <= 0) {
+        nextMeteorScore = Math.max(0, Number.isFinite(score) ? score : 0) + CONFIG.METEOR_SCORE_INTERVAL;
       }
     }
 
@@ -242,6 +257,7 @@ export function createEventManager(scene, textures) {
     getFeverRatio,
     isMeteorActive,
     clearMeteors,
+    deferMeteorAfter,
     maybeTriggerMeteor,
     update,
     getStatus,

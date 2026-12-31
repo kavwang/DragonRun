@@ -9,7 +9,9 @@ import {
   createRampModel,
   createBoostPadModel,
   createBoulderModel,
+  createLavaCrackModel,
 } from './voxelModels.js';
+import { runRandom } from './rng.js';
 
 const CACTUS_HITBOX_SPECS = [
   CONFIG.HITBOX.CACTUS_SMALL,
@@ -26,7 +28,7 @@ function shuffleLanes(out) {
   out[1] = LANES[1];
   out[2] = LANES[2];
   for (let i = out.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(runRandom() * (i + 1));
     const tmp = out[i];
     out[i] = out[j];
     out[j] = tmp;
@@ -37,13 +39,14 @@ function shuffleLanes(out) {
 function computeWaveGap(speed, bossActive = false) {
   const minGap = 21 + speed * 0.62;
   const maxGap = 31 + speed * 0.85;
-  const base = minGap + Math.random() * (maxGap - minGap);
+  const base = minGap + runRandom() * (maxGap - minGap);
   return bossActive ? base * 1.75 : base;
 }
 
 function destroyColorForType(type) {
   if (type === 'pterosaur') return 0x9c4d7e;
   if (type === 'pipe') return 0x22c55e;
+  if (type === 'lava') return 0xf97316;
   return 0x3b8c32;
 }
 
@@ -59,6 +62,7 @@ export function createObstacleManager(scene, textures) {
   const rampPool = [];
   const boostPool = [];
   const boulderPool = [];
+  const lavaPool = [];
   const allPteros = [];
   const activeEntries = [];
   const activeQBlocks = [];
@@ -323,6 +327,19 @@ export function createObstacleManager(scene, textures) {
     return rec;
   }
 
+  function createPooledLava() {
+    const model = createLavaCrackModel(textures);
+    model.group.visible = false;
+    obstacleGroup.add(model.group);
+    return createEntryRecord({
+      type: 'lava',
+      variant: 0,
+      mesh: model.group,
+      model,
+      hitboxSpec: CONFIG.HITBOX.LAVA_CRACK,
+    });
+  }
+
   function createPooledRamp() {
     const mesh = createRampModel();
     mesh.visible = false;
@@ -383,6 +400,9 @@ export function createObstacleManager(scene, textures) {
     rampPool.push(createPooledRamp());
     boostPool.push(createPooledBoostPad());
   }
+  for (let i = 0; i < 6; i += 1) {
+    lavaPool.push(createPooledLava());
+  }
 
   function acquireCactus(variant) {
     const pool = cactusPools[variant];
@@ -423,6 +443,8 @@ export function createObstacleManager(scene, textures) {
       pipePool.push(entry);
     } else if (entry.type === 'boulder') {
       boulderPool.push(entry);
+    } else if (entry.type === 'lava') {
+      lavaPool.push(entry);
     } else {
       cactusPools[entry.variant].push(entry);
     }
@@ -507,10 +529,27 @@ export function createObstacleManager(scene, textures) {
     entry.y = 0;
     entry.z = zPos;
     entry.prevZ = zPos;
-    entry.swayPhase = Math.random() * Math.PI * 2;
+    entry.swayPhase = runRandom() * Math.PI * 2;
     entry.active = true;
     entry.nearMissChecked = false;
     entry.mesh.position.set(0, 0, zPos);
+    entry.mesh.visible = true;
+    activeEntries.push(entry);
+    return entry;
+  }
+
+  function spawnLavaCrack(lane, zPos) {
+    const entry = lavaPool.length > 0 ? lavaPool.pop() : createPooledLava();
+    entry.id = nextId;
+    nextId += 1;
+    entry.lane = lane;
+    entry.x = laneToX(lane);
+    entry.y = 0;
+    entry.z = zPos;
+    entry.prevZ = zPos;
+    entry.active = true;
+    entry.nearMissChecked = false;
+    entry.mesh.position.set(entry.x, 0, entry.z);
     entry.mesh.visible = true;
     activeEntries.push(entry);
     return entry;
@@ -527,8 +566,8 @@ export function createObstacleManager(scene, textures) {
     let yPos = 0;
     if (kind === 'pterosaur') {
       entry = acquirePterosaur();
-      yPos = BASE_PTERO_Y + Math.random() * 0.06;
-      entry.phaseOffset = Math.random() * Math.PI * 2;
+      yPos = BASE_PTERO_Y + runRandom() * 0.06;
+      entry.phaseOffset = runRandom() * Math.PI * 2;
       entry.model.updateAnimation(animElapsed + entry.phaseOffset);
       entry.mesh.scale.set(1, 1, 1);
       pterosaurSpawnedThisRun = true;
@@ -537,7 +576,7 @@ export function createObstacleManager(scene, textures) {
       yPos = 0;
       entry.mesh.scale.set(1, 1, 1);
     } else {
-      const variant = forcedVariant !== null ? forcedVariant : Math.floor(Math.random() * 3);
+      const variant = forcedVariant !== null ? forcedVariant : Math.floor(runRandom() * 3);
       entry = acquireCactus(variant);
       yPos = 0;
       entry.mesh.scale.set(1, scaleY, 1);
@@ -580,18 +619,27 @@ export function createObstacleManager(scene, textures) {
     return qb;
   }
 
-  function maybeSpawnPowerUp(collectibles, clearLane, zPos) {
+  function maybeSpawnPowerUp(collectibles, clearLane, zPos, shieldChanceBonus = 0) {
     if (!collectibles || waveCount < 3) {
       return;
     }
-    if (waveCount - lastPowerUpWave >= 5 || (waveCount - lastPowerUpWave >= 4 && Math.random() < 0.5)) {
-      const kind = POWERUP_KINDS[Math.floor(Math.random() * POWERUP_KINDS.length)];
+    if (waveCount - lastPowerUpWave >= 5 || (waveCount - lastPowerUpWave >= 4 && runRandom() < 0.5)) {
+      const kind =
+        shieldChanceBonus > 0 && runRandom() < shieldChanceBonus
+          ? 'shield'
+          : POWERUP_KINDS[Math.floor(runRandom() * POWERUP_KINDS.length)];
       collectibles.spawnPowerUp(kind, clearLane, zPos - 7.5);
       lastPowerUpWave = waveCount;
     }
   }
 
-  function spawnWave(animElapsed, collectibles, bossActive = false, feverActive = false) {
+  function spawnWave(
+    animElapsed,
+    collectibles,
+    bossActive = false,
+    feverActive = false,
+    { biomeId = 'desert', shieldChanceBonus = 0 } = {}
+  ) {
     waveCount += 1;
     shuffleLanes(laneScratch);
     const spawnZ = CONFIG.SPAWN_Z;
@@ -606,22 +654,22 @@ export function createObstacleManager(scene, textures) {
 
     // During boss fight keep waves light & readable (1 obstacle + helpful ? blocks / capsules)
     if (bossActive) {
-      const kind = Math.random() < 0.45 ? 'pipe' : 'cactus';
+      const kind = runRandom() < 0.45 ? 'pipe' : 'cactus';
       spawnObstacle(kind, laneScratch[0], spawnZ, animElapsed);
       if (waveCount - lastQBlockWave >= 2) {
         spawnQuestionBlock(laneScratch[2], spawnZ - 6);
         lastQBlockWave = waveCount;
-      } else if (collectibles && Math.random() < 0.55) {
+      } else if (collectibles && runRandom() < 0.55) {
         collectibles.spawnRaidenCapsule(laneScratch[1], spawnZ - 4);
       }
       return;
     }
 
     // Starting wave 4, mix in structured solvable 3-lane formations
-    const useStructured = waveCount >= 4 && Math.random() < 0.36;
+    const useStructured = waveCount >= 4 && runRandom() < 0.36;
 
     if (useStructured) {
-      const roll = Math.random();
+      const roll = runRandom();
       if (roll < 0.34) {
         // Jump wall: 3 low jumpable cacti across all 3 lanes
         for (const lane of LANES) {
@@ -650,7 +698,7 @@ export function createObstacleManager(scene, textures) {
         forcedVariant: 0,
         scaleY: 0.72,
       });
-      if (Math.random() < 0.6) {
+      if (runRandom() < 0.6) {
         collectibles?.spawnGemArc?.(laneScratch[2], spawnZ, 2.95);
       } else {
         collectibles?.spawnGemLine?.(laneScratch[0], spawnZ, 0.65, 3, 2.2);
@@ -658,44 +706,59 @@ export function createObstacleManager(scene, textures) {
       return;
     }
 
-    // Classic 1- or 2-lane waves with cacti, Mario pipes, pterosaurs, ? blocks & power-ups
-    const laneCount = Math.random() < 0.5 ? 1 : 2;
+    // Classic 1- or 2-lane waves with biome-specific mechanics
+    const laneCount = runRandom() < 0.5 ? 1 : 2;
     let includePtero = false;
     if (waveCount === 1) {
       includePtero = false;
     } else if (waveCount === 2) {
-      includePtero = Math.random() < 0.45;
+      includePtero = runRandom() < (biomeId === 'night' ? 0.66 : 0.45);
     } else if (waveCount === 3) {
-      includePtero = !pterosaurSpawnedThisRun || Math.random() < 0.55;
+      includePtero = !pterosaurSpawnedThisRun || runRandom() < (biomeId === 'night' ? 0.66 : 0.55);
     } else {
-      includePtero = Math.random() < 0.38;
+      includePtero = runRandom() < (biomeId === 'night' ? 0.66 : 0.38);
     }
 
     if (includePtero) {
       spawnObstacle('pterosaur', laneScratch[0], spawnZ, animElapsed);
-      if (Math.random() < 0.65) {
+      if (runRandom() < 0.65) {
         collectibles?.spawnGemLine?.(laneScratch[0], spawnZ, 0.68, 3, 2.2);
       }
       if (laneCount === 2) {
-        const r = Math.random();
-        const secondType = r < 0.3 ? 'pterosaur' : r < 0.6 ? 'pipe' : 'cactus';
+        const r = runRandom();
+        const secondPteroCutoff = biomeId === 'night' ? 0.52 : 0.30;
+        const secondType = r < secondPteroCutoff ? 'pterosaur' : r < 0.68 ? 'pipe' : 'cactus';
         spawnObstacle(secondType, laneScratch[1], spawnZ, animElapsed);
       }
     } else {
       for (let i = 0; i < laneCount; i += 1) {
-        const kind = waveCount >= 2 && Math.random() < 0.32 ? 'pipe' : 'cactus';
+        const kind = waveCount >= 2 && runRandom() < 0.32 ? 'pipe' : 'cactus';
         spawnObstacle(kind, laneScratch[i], spawnZ, animElapsed);
       }
-      if (Math.random() < 0.55) {
+      if (runRandom() < 0.55) {
         collectibles?.spawnGemArc?.(laneScratch[0], spawnZ, 3.0);
       }
+    }
+
+    // Nether biome: spawn 1-2 jumpable molten lava cracks (never blocking all 3 lanes!)
+    if (biomeId === 'nether' && waveCount >= 2 && runRandom() < 0.72) {
+      const crackCount = runRandom() < 0.45 ? 2 : 1;
+      for (let k = 0; k < crackCount; k += 1) {
+        const crackLane = laneScratch[2 - k];
+        spawnLavaCrack(crackLane, spawnZ - 6.5 - k * 2.5);
+      }
+    }
+
+    // Mesa biome: extra rolling boulders for dynamic dodging
+    if (biomeId === 'mesa' && waveCount % 2 === 0 && runRandom() < 0.6) {
+      spawnBoulder(spawnZ - 11);
     }
 
     const freeLane = laneScratch[2];
     if (waveCount >= 2 && waveCount - lastQBlockWave >= 2) {
       spawnQuestionBlock(freeLane, spawnZ - 6.5);
       lastQBlockWave = waveCount;
-    } else if (waveCount >= 2 && Math.random() < 0.42) {
+    } else if (waveCount >= 2 && runRandom() < 0.42) {
       collectibles?.spawnGemLine?.(freeLane, spawnZ - 4, 1.05, 3, 2.6);
     }
     if (waveCount >= 2 && waveCount - lastDroneWave >= 4) {
@@ -704,16 +767,18 @@ export function createObstacleManager(scene, textures) {
     }
     if (waveCount >= 2 && waveCount - lastTerrainWave >= 3) {
       lastTerrainWave = waveCount;
-      const tRoll = Math.random();
-      if (tRoll < 0.42) {
+      const tRoll = runRandom();
+      const rampCut = biomeId === 'mesa' ? 0.24 : 0.42;
+      const boostCut = biomeId === 'mesa' ? 0.38 : 0.78;
+      if (tRoll < rampCut) {
         spawnRamp(freeLane, spawnZ - 5, collectibles);
-      } else if (tRoll < 0.78) {
+      } else if (tRoll < boostCut) {
         spawnBoostPad(freeLane, spawnZ - 4);
       } else {
         spawnBoulder(spawnZ - 9);
       }
     }
-    maybeSpawnPowerUp(collectibles, freeLane, spawnZ);
+    maybeSpawnPowerUp(collectibles, freeLane, spawnZ, shieldChanceBonus);
   }
 
   function update(
@@ -721,7 +786,14 @@ export function createObstacleManager(scene, textures) {
     speed = CONFIG.BASE_SPEED,
     runElapsed = 0,
     collectibles = null,
-    { weapons = null, bossActive = false, feverActive = false, meteorActive = false } = {}
+    {
+      weapons = null,
+      bossActive = false,
+      feverActive = false,
+      meteorActive = false,
+      biomeId = 'desert',
+      shieldChanceBonus = 0,
+    } = {}
   ) {
     const safeDt = Math.max(0, Number.isFinite(dt) ? dt : 0);
     const safeSpeed = Math.max(0, Number.isFinite(speed) ? speed : CONFIG.BASE_SPEED);
@@ -756,6 +828,8 @@ export function createObstacleManager(scene, textures) {
           entry.lane = Math.max(-1, Math.min(1, Math.round(entry.x / CONFIG.LANE_WIDTH)));
           entry.mesh.position.x = entry.x;
           entry.model.spinMesh.rotation.x += safeDt * 6.5;
+        } else if (entry.type === 'lava') {
+          entry.model.updateAnimation(safeElapsed);
         } else if (entry.type === 'pterosaur') {
           entry.model.updateAnimation(safeElapsed + entry.phaseOffset);
           // Occasional Raiden-style fireball from approaching pterosaurs
@@ -769,7 +843,7 @@ export function createObstacleManager(scene, textures) {
             waveCount >= 3
           ) {
             entry.hasFired = true;
-            pteroFireCooldown = 2.2;
+            pteroFireCooldown = biomeId === 'night' ? 1.45 : 2.2;
             weapons.fireEnemyBullet({
               x: entry.x,
               yPos: 1.08,
@@ -854,7 +928,7 @@ export function createObstacleManager(scene, textures) {
 
     distanceSinceLastWave += dz;
     if (waveCount === 0 || distanceSinceLastWave >= nextWaveGap) {
-      spawnWave(safeElapsed, collectibles, bossActive, feverActive);
+      spawnWave(safeElapsed, collectibles, bossActive, feverActive, { biomeId, shieldChanceBonus });
       distanceSinceLastWave = 0;
       const baseGap = computeWaveGap(safeSpeed, bossActive);
       nextWaveGap = meteorActive ? baseGap * 1.4 : baseGap;

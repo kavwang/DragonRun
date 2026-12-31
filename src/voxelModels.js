@@ -1002,6 +1002,38 @@ export function createBoulderModel(textures) {
   return { group, spinMesh };
 }
 
+export function createLavaCrackModel(textures) {
+  const group = new THREE.Group();
+  const obsidianMat = new THREE.MeshLambertMaterial({ color: 0x1c1917 });
+  const lavaMat = new THREE.MeshBasicMaterial({
+    map: textures?.enemyFireball ?? null,
+    color: 0xff6b1a,
+  });
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: 0xfde047,
+    transparent: true,
+    opacity: 0.78,
+    depthWrite: false,
+  });
+
+  // Obsidian crust rim (flat, jumpable floor hazard)
+  group.add(makeBox(2.35, 0.12, 3.5, obsidianMat, 0, 0.06, 0, { castShadow: false }));
+  // Glowing molten core
+  const core = makeBox(1.88, 0.14, 2.95, lavaMat, 0, 0.08, 0, { castShadow: false });
+  group.add(core);
+  // Bright bubbling inner fissure
+  const fissure = makeBox(0.92, 0.06, 2.3, glowMat, 0, 0.15, 0, { castShadow: false });
+  group.add(fissure);
+
+  function updateAnimation(elapsedSec = 0) {
+    const pulse = 0.65 + Math.sin(elapsedSec * 9.5) * 0.25;
+    glowMat.opacity = pulse;
+    lavaMat.color.setHex(Math.floor(elapsedSec * 6) % 2 === 0 ? 0xff6b1a : 0xff4500);
+  }
+
+  return { group, updateAnimation };
+}
+
 export function createMissileModel() {
   const group = new THREE.Group();
   const bodyMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });

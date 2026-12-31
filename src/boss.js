@@ -7,6 +7,7 @@ import {
   createMagmaBossModel,
 } from './voxelModels.js';
 import { boxesOverlap } from './collision.js';
+import { runRandom } from './rng.js';
 
 const BOSS_DEFS = [
   { id: 'ptero', label: '👑 雷電翼龍王' },
@@ -72,6 +73,55 @@ export function createBossManager(scene, textures) {
     maxZ: 6,
   };
 
+  // Reusable telegraphed Jump/Duck full-width sweep attacks
+  const sweepGeo = new THREE.BoxGeometry(9.2, 0.88, 0.85);
+  const sweepWarnGeo = new THREE.BoxGeometry(9.2, 0.14, 0.55);
+  const sweeps = [
+    {
+      kind: 'lowWave',
+      y: 0.52,
+      minY: 0,
+      maxY: 1.05,
+      colorHex: 0xf97316,
+      mesh: new THREE.Mesh(
+        sweepGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.9, depthWrite: false })
+      ),
+      warnMesh: new THREE.Mesh(
+        sweepWarnGeo,
+        new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.65, depthWrite: false })
+      ),
+      phase: 'IDLE', // 'IDLE' | 'WARN' | 'TRAVEL'
+      timer: 0,
+      z: -32,
+      speed: 26,
+    },
+    {
+      kind: 'highSweep',
+      y: 1.78,
+      minY: 1.18,
+      maxY: 2.35,
+      colorHex: 0x22d3ee,
+      mesh: new THREE.Mesh(
+        sweepGeo,
+        new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.88, depthWrite: false })
+      ),
+      warnMesh: new THREE.Mesh(
+        sweepWarnGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf0abfc, transparent: true, opacity: 0.65, depthWrite: false })
+      ),
+      phase: 'IDLE',
+      timer: 0,
+      z: -32,
+      speed: 28,
+    },
+  ];
+  for (const sw of sweeps) {
+    sw.mesh.visible = false;
+    sw.warnMesh.visible = false;
+    beamGroup.add(sw.mesh, sw.warnMesh);
+  }
+
   let state = 'INACTIVE'; // 'INACTIVE' | 'ENTERING' | 'FIGHTING' | 'RETREATING'
   let tier = 0;
   let variantIndex = 0;
@@ -85,6 +135,7 @@ export function createBossManager(scene, textures) {
   let fireCooldown = 1.6;
   let patternIndex = 0;
   let hitFlash = 0;
+  let critFlash = 0;
 
   function activeModel() {
     return models[variantIndex];
@@ -97,6 +148,25 @@ export function createBossManager(scene, textures) {
       b.warnMesh.visible = false;
       b.boltMesh.visible = false;
     }
+    for (const sw of sweeps) {
+      sw.phase = 'IDLE';
+      sw.timer = 0;
+      sw.mesh.visible = false;
+      sw.warnMesh.visible = false;
+    }
+  }
+
+  function triggerSweep(kind) {
+    const sw = sweeps.find((item) => item.kind === kind);
+    if (!sw || sw.phase !== 'IDLE') return false;
+    sw.phase = 'WARN';
+    sw.timer = 0.95;
+    sw.z = z + 2.2;
+    sw.speed = 25 + tier * 2;
+    sw.mesh.visible = false;
+    sw.warnMesh.position.set(0, sw.y, sw.z);
+    sw.warnMesh.visible = true;
+    return true;
   }
 
   function triggerLaneLaser(lane, colorHex = 0xd946ef) {
@@ -125,6 +195,7 @@ export function createBossManager(scene, textures) {
     fireCooldown = 1.5;
     patternIndex = 0;
     hitFlash = 0;
+    critFlash = 0;
     clearBeams();
 
     for (let i = 0; i < models.length; i += 1) {
@@ -141,42 +212,49 @@ export function createBossManager(scene, textures) {
     return state === 'FIGHTING';
   }
 
-  function damage(amount) {
+  function damage(amount, hitPos = null) {
     if (state !== 'FIGHTING') {
-      return { defeated: false, hp, maxHp, x, y, z };
+      return { defeated: false, crit: false, finalDmg: 0, hp, maxHp, x, y, z };
     }
-    hp = Math.max(0, hp - Math.max(0, amount));
+    const isCrit = Boolean(hitPos && Math.abs(hitPos.x - x) <= 1.25);
+    const baseDmg = Math.max(0, amount);
+    const finalDmg = isCrit ? baseDmg * 2.0 : baseDmg;
+    hp = Math.max(0, hp - finalDmg);
     hitFlash = 1.0;
+    if (isCrit) {
+      critFlash = 1.0;
+    }
     if (hp <= 0) {
       state = 'INACTIVE';
       activeModel().group.visible = false;
       clearBeams();
-      return { defeated: true, hp: 0, maxHp, x, y, z, tier };
+      return { defeated: true, crit: isCrit, finalDmg, hp: 0, maxHp, x, y, z, tier };
     }
-    return { defeated: false, hp, maxHp, x, y, z, tier };
+    return { defeated: false, crit: isCrit, finalDmg, hp, maxHp, x, y, z, tier };
   }
 
-  function firePattern(weapons, playerLane, onLaserFire) {
+  function firePattern(weapons, playerLane, onLaserFire, onBossAttackWarn) {
     const def = BOSS_DEFS[variantIndex];
-    const pattern = patternIndex % 3;
+    const pattern = patternIndex % 4;
     patternIndex += 1;
     const baseSpeed = CONFIG.ENEMY_BULLET_SPEED + Math.min(10, (tier - 1) * 2.2);
 
+    if (pattern === 3) {
+      const kind = runRandom() < 0.5 ? 'lowWave' : 'highSweep';
+      if (triggerSweep(kind)) {
+        onBossAttackWarn?.(kind);
+        return;
+      }
+    }
+
     if (def.id === 'turtle') {
-      // Bowser-style armored turtle: rolling ground fire + wide mortar orbs
+      // Bowser-style armored turtle: rolling ground fire + wide mortar orbs + low shockwave
       if (pattern === 0) {
-        for (const lane of [-1, 0, 1]) {
-          weapons.fireEnemyBullet({
-            x: laneToX(lane),
-            yPos: 0.72,
-            z: z + 2.5,
-            vz: baseSpeed * 0.94,
-            color: 0xff3b1f,
-            size: 0.62,
-          });
+        if (triggerSweep('lowWave')) {
+          onBossAttackWarn?.('lowWave');
         }
       } else if (pattern === 1) {
-        const safe = [-1, 0, 1][Math.floor(Math.random() * 3)];
+        const safe = [-1, 0, 1][Math.floor(runRandom() * 3)];
         for (const lane of [-1, 0, 1]) {
           if (lane === safe) continue;
           weapons.fireEnemyBullet({
@@ -209,32 +287,35 @@ export function createBossManager(scene, textures) {
         onLaserFire?.();
       } else if (pattern === 1) {
         // Double telegraphed beams leaving 1 clear safe lane!
-        const safe = [-1, 0, 1][Math.floor(Math.random() * 3)];
+        const safe = [-1, 0, 1][Math.floor(runRandom() * 3)];
         for (const lane of [-1, 0, 1]) {
           if (lane !== safe) triggerLaneLaser(lane, beamColor);
         }
         onLaserFire?.();
       } else {
-        // Rapid cross-lane magma volley
-        const safe = [-1, 0, 1][Math.floor(Math.random() * 3)];
-        for (const lane of [-1, 0, 1]) {
-          if (lane === safe) continue;
-          weapons.fireEnemyBullet({
-            x: laneToX(lane),
-            yPos: 1.05,
-            z: z + 2.4,
-            vz: baseSpeed * 1.12,
-            color: 0xff1e42,
-            size: 0.60,
-          });
+        if (triggerSweep('highSweep')) {
+          onBossAttackWarn?.('highSweep');
+        } else {
+          const safe = [-1, 0, 1][Math.floor(runRandom() * 3)];
+          for (const lane of [-1, 0, 1]) {
+            if (lane === safe) continue;
+            weapons.fireEnemyBullet({
+              x: laneToX(lane),
+              yPos: 1.05,
+              z: z + 2.4,
+              vz: baseSpeed * 1.12,
+              color: 0xff1e42,
+              size: 0.60,
+            });
+          }
         }
       }
       return;
     }
 
-    // Pterosaur King classic 3 patterns
+    // Pterosaur King classic patterns + duckable highSweep
     if (pattern === 0) {
-      const safeLane = [-1, 0, 1][Math.floor(Math.random() * 3)];
+      const safeLane = [-1, 0, 1][Math.floor(runRandom() * 3)];
       for (const lane of [-1, 0, 1]) {
         if (lane === safeLane) continue;
         weapons.fireEnemyBullet({
@@ -247,15 +328,19 @@ export function createBossManager(scene, textures) {
         });
       }
     } else if (pattern === 1) {
-      for (const lane of [-1, 0, 1]) {
-        weapons.fireEnemyBullet({
-          x: laneToX(lane),
-          yPos: 0.80,
-          z: z + 2.4,
-          vz: baseSpeed * 0.92,
-          color: 0xff3b1f,
-          size: 0.56,
-        });
+      if (triggerSweep('highSweep')) {
+        onBossAttackWarn?.('highSweep');
+      } else {
+        for (const lane of [-1, 0, 1]) {
+          weapons.fireEnemyBullet({
+            x: laneToX(lane),
+            yPos: 0.80,
+            z: z + 2.4,
+            vz: baseSpeed * 0.92,
+            color: 0xff3b1f,
+            size: 0.56,
+          });
+        }
       }
     } else {
       weapons.fireEnemyBullet({
@@ -269,7 +354,7 @@ export function createBossManager(scene, textures) {
     }
   }
 
-  function update(dt, { weapons, playerLane = 0, onLaserFire } = {}) {
+  function update(dt, { weapons, playerLane = 0, onLaserFire, onBossAttackWarn, onBossRetreat } = {}) {
     const safeDt = Math.max(0, Math.min(dt, 0.05));
 
     // Advance beam warnings & fires
@@ -295,12 +380,40 @@ export function createBossManager(scene, textures) {
       }
     }
 
+    // Advance jump/duck sweep bars
+    for (const sw of sweeps) {
+      if (sw.phase === 'IDLE') continue;
+      if (sw.phase === 'WARN') {
+        sw.timer -= safeDt;
+        sw.z = z + 2.2;
+        sw.warnMesh.position.set(0, sw.y, sw.z);
+        sw.warnMesh.material.opacity = 0.25 + Math.abs(Math.sin(elapsed * 22)) * 0.65;
+        if (sw.timer <= 0) {
+          sw.phase = 'TRAVEL';
+          sw.warnMesh.visible = false;
+          sw.mesh.position.set(0, sw.y, sw.z);
+          sw.mesh.visible = true;
+          onLaserFire?.('fire');
+        }
+      } else if (sw.phase === 'TRAVEL') {
+        sw.z += sw.speed * safeDt;
+        sw.mesh.position.set(0, sw.y, sw.z);
+        if (sw.z > CONFIG.DESPAWN_Z) {
+          sw.phase = 'IDLE';
+          sw.mesh.visible = false;
+        }
+      }
+    }
+
     if (state === 'INACTIVE') {
       return;
     }
     elapsed += safeDt;
     if (hitFlash > 0) {
       hitFlash = Math.max(0, hitFlash - safeDt * 6.0);
+    }
+    if (critFlash > 0) {
+      critFlash = Math.max(0, critFlash - safeDt * 5.0);
     }
 
     if (state === 'ENTERING') {
@@ -322,8 +435,8 @@ export function createBossManager(scene, textures) {
 
         fireCooldown -= safeDt;
         if (fireCooldown <= 0 && weapons) {
-          firePattern(weapons, playerLane, () => onLaserFire?.('warn'));
-          fireCooldown = Math.max(1.15, 1.75 - (tier - 1) * 0.1);
+          firePattern(weapons, playerLane, () => onLaserFire?.('warn'), onBossAttackWarn);
+          fireCooldown = Math.max(1.25, 1.85 - (tier - 1) * 0.1);
         }
       }
     } else if (state === 'RETREATING') {
@@ -333,6 +446,7 @@ export function createBossManager(scene, textures) {
         state = 'INACTIVE';
         activeModel().group.visible = false;
         clearBeams();
+        onBossRetreat?.();
         return;
       }
     }
@@ -341,7 +455,7 @@ export function createBossManager(scene, textures) {
     activeModel().updateAnimation(elapsed, hitFlash);
   }
 
-  function checkBeamHit(playerBox) {
+  function checkAttackHit(playerBox) {
     if (!playerBox) return null;
     for (const b of beams) {
       if (b.phase !== 'FIRE') continue;
@@ -350,11 +464,29 @@ export function createBossManager(scene, textures) {
       beamBoxScratch.maxX = cx + 0.6;
       beamBoxScratch.minY = 0;
       beamBoxScratch.maxY = 2.3;
+      beamBoxScratch.minZ = -34;
+      beamBoxScratch.maxZ = 6;
       if (boxesOverlap(playerBox, beamBoxScratch)) {
-        return { x: cx, y: 1.0, z: CONFIG.PLAYER_Z };
+        return { x: cx, y: 1.0, z: CONFIG.PLAYER_Z, attackType: 'beam' };
+      }
+    }
+    for (const sw of sweeps) {
+      if (sw.phase !== 'TRAVEL') continue;
+      beamBoxScratch.minX = -4.6;
+      beamBoxScratch.maxX = 4.6;
+      beamBoxScratch.minY = sw.minY;
+      beamBoxScratch.maxY = sw.maxY;
+      beamBoxScratch.minZ = sw.z - 0.55;
+      beamBoxScratch.maxZ = sw.z + 0.55;
+      if (boxesOverlap(playerBox, beamBoxScratch)) {
+        return { x: 0, y: sw.y, z: sw.z, attackType: sw.kind };
       }
     }
     return null;
+  }
+
+  function checkBeamHit(playerBox) {
+    return checkAttackHit(playerBox);
   }
 
   function getHitbox(outBox = {}) {
@@ -393,6 +525,18 @@ export function createBossManager(scene, textures) {
         });
       }
     }
+    const activeSweeps = [];
+    for (const sw of sweeps) {
+      if (sw.phase !== 'IDLE') {
+        activeSweeps.push({
+          kind: sw.kind,
+          phase: sw.phase,
+          y: sw.y,
+          z: sw.z,
+          color: sw.colorHex,
+        });
+      }
+    }
     return {
       active: state !== 'INACTIVE',
       id: def.id,
@@ -400,7 +544,9 @@ export function createBossManager(scene, textures) {
       y,
       z,
       hitFlash,
+      critFlash,
       beams: activeBeams,
+      sweeps: activeSweeps,
     };
   }
 
@@ -417,6 +563,7 @@ export function createBossManager(scene, textures) {
     fightTimer = 0;
     fireCooldown = 1.5;
     hitFlash = 0;
+    critFlash = 0;
     clearBeams();
     for (const m of models) {
       m.group.visible = false;
@@ -431,6 +578,8 @@ export function createBossManager(scene, textures) {
     if (beamGroup.parent) beamGroup.parent.remove(beamGroup);
     beamWarnGeo.dispose();
     beamBoltGeo.dispose();
+    sweepGeo.dispose();
+    sweepWarnGeo.dispose();
   }
 
   return {
@@ -439,6 +588,7 @@ export function createBossManager(scene, textures) {
     isFighting,
     damage,
     update,
+    checkAttackHit,
     checkBeamHit,
     clearBeams,
     getHitbox,

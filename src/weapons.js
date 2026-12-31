@@ -7,6 +7,13 @@ const PLAYER_POOL_SIZE = 72;
 const ENEMY_POOL_SIZE = 42;
 const MISSILE_POOL_SIZE = 16;
 
+export function canWeaponDamageObstacle(weaponType, weaponLevel, obsType) {
+  if (obsType === 'pterosaur') return true;
+  if (obsType === 'cactus') return weaponType === 'vulcan';
+  if (obsType === 'pipe') return weaponType === 'laser' && (weaponLevel || 1) >= 2;
+  return false;
+}
+
 export function createWeaponSystem(scene, textures) {
   const group = new THREE.Group();
   scene.add(group);
@@ -51,6 +58,7 @@ export function createWeaponSystem(scene, textures) {
       mesh,
       mat,
       type: 'vulcan',
+      weaponLevel: 1,
       x: 0,
       y: 1.0,
       z: 0,
@@ -130,6 +138,7 @@ export function createWeaponSystem(scene, textures) {
     vx = 0,
     vz = -CONFIG.PLAYER_BULLET_SPEED,
     type = 'vulcan',
+    weaponLevel = 1,
     damage = 1,
     pierce = false,
     scaleX = 1,
@@ -145,6 +154,7 @@ export function createWeaponSystem(scene, textures) {
     }
     const b = playerPool.pop();
     b.type = type;
+    b.weaponLevel = weaponLevel;
     b.x = x;
     b.y = y;
     b.z = z;
@@ -189,6 +199,7 @@ export function createWeaponSystem(scene, textures) {
           y: muzzleY,
           z: muzzleZ,
           type: 'laser',
+          weaponLevel: 1,
           damage: 2,
           pierce: true,
           scaleX: 1.0,
@@ -205,6 +216,7 @@ export function createWeaponSystem(scene, textures) {
           y: muzzleY,
           z: muzzleZ,
           type: 'laser',
+          weaponLevel: 2,
           damage: 3,
           pierce: true,
           scaleX: 1.75,
@@ -221,6 +233,7 @@ export function createWeaponSystem(scene, textures) {
           y: muzzleY,
           z: muzzleZ,
           type: 'laser',
+          weaponLevel: 3,
           damage: 2.5,
           pierce: true,
           scaleX: 1.45,
@@ -237,6 +250,7 @@ export function createWeaponSystem(scene, textures) {
           z: muzzleZ,
           vx: -3.2,
           type: 'laser',
+          weaponLevel: 3,
           damage: 2.5,
           pierce: true,
           scaleX: 1.05,
@@ -253,6 +267,7 @@ export function createWeaponSystem(scene, textures) {
           z: muzzleZ,
           vx: 3.2,
           type: 'laser',
+          weaponLevel: 3,
           damage: 2.5,
           pierce: true,
           scaleX: 1.05,
@@ -274,6 +289,7 @@ export function createWeaponSystem(scene, textures) {
         y: muzzleY,
         z: muzzleZ,
         type: 'vulcan',
+        weaponLevel: 1,
         damage: 1,
         pierce: false,
         scaleX: 1.05,
@@ -287,6 +303,7 @@ export function createWeaponSystem(scene, textures) {
         y: muzzleY,
         z: muzzleZ,
         type: 'vulcan',
+        weaponLevel: 2,
         damage: 1,
         pierce: false,
         scaleX: 1.0,
@@ -299,6 +316,7 @@ export function createWeaponSystem(scene, textures) {
         y: muzzleY,
         z: muzzleZ,
         type: 'vulcan',
+        weaponLevel: 2,
         damage: 1,
         pierce: false,
         scaleX: 1.0,
@@ -312,6 +330,7 @@ export function createWeaponSystem(scene, textures) {
         y: muzzleY,
         z: muzzleZ,
         type: 'vulcan',
+        weaponLevel: 3,
         damage: 1.25,
         pierce: false,
         scaleX: 1.25,
@@ -325,6 +344,7 @@ export function createWeaponSystem(scene, textures) {
         z: muzzleZ,
         vx: -10.5,
         type: 'vulcan',
+        weaponLevel: 3,
         damage: 1,
         pierce: false,
         scaleX: 1.0,
@@ -338,6 +358,7 @@ export function createWeaponSystem(scene, textures) {
         z: muzzleZ,
         vx: 10.5,
         type: 'vulcan',
+        weaponLevel: 3,
         damage: 1,
         pierce: false,
         scaleX: 1.0,
@@ -420,6 +441,7 @@ export function createWeaponSystem(scene, textures) {
       boss = null,
       playerBox = null,
       canCrushBullets = false,
+      onHitObstacle,
       onDeflectObstacle,
       onHitDrone,
       onHitBoss,
@@ -492,17 +514,22 @@ export function createWeaponSystem(scene, textures) {
         bulletBoxScratch.maxY = prevMaxY;
       }
 
-      // 3. Indestructible track obstacles: deflect Vulcan shots, let piercing Laser pass through
+      // 3. Weapon-vs-Obstacle matchup (skip flat lava floor cracks)
       if (!consumed) {
         for (let j = 0; j < obstacles.length; j += 1) {
           const obs = obstacles[j];
-          if (!obs || b.hitIds.has(obs.id)) {
+          if (!obs || obs.type === 'lava' || b.hitIds.has(obs.id)) {
             continue;
           }
           obs.getHitbox(targetBoxScratch);
           if (boxesOverlap(bulletBoxScratch, targetBoxScratch)) {
             b.hitIds.add(obs.id);
-            onDeflectObstacle?.(obs, { x: b.x, y: b.y, z: b.z });
+            const hitInfo = { x: b.x, y: b.y, z: b.z, type: b.type, level: b.weaponLevel };
+            if (canWeaponDamageObstacle(b.type, b.weaponLevel, obs.type)) {
+              onHitObstacle?.(obs, b.damage, hitInfo);
+            } else {
+              onDeflectObstacle?.(obs, hitInfo);
+            }
             if (!b.pierce) {
               consumed = true;
               break;
