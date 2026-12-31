@@ -38,6 +38,8 @@ const KEY_TO_CODE = new Map([
   ['J', 'KeyJ'],
   ['e', 'KeyE'],
   ['E', 'KeyE'],
+  ['t', 'KeyT'],
+  ['T', 'KeyT'],
 ]);
 
 function getCode(event) {
@@ -102,6 +104,10 @@ export function createInputController(handlers = {}) {
     }
     if (!event.repeat && code === 'KeyE') {
       handlers.onTriggerBomb?.();
+      return;
+    }
+    if (!event.repeat && code === 'KeyT') {
+      handlers.onToggleRayTracing?.();
       return;
     }
 

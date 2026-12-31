@@ -17,6 +17,7 @@ export function createHud({
   onResetCamera,
   onToggleMute,
   onToggleAutoFire,
+  onToggleRayTracing,
   onTriggerBomb,
   onOpenHangar,
   onCloseHangar,
@@ -53,6 +54,8 @@ export function createHud({
   const weaponLabelEl = document.getElementById('weapon-label');
   const autofireBtnEl = document.getElementById('autofire-btn');
   const autofireLabelEl = document.getElementById('autofire-label');
+  const rtBtnEl = document.getElementById('rt-btn');
+  const rtLabelEl = document.getElementById('rt-label');
   const touchToggleBtnEl = document.getElementById('touch-toggle-btn');
   const touchModeLabelEl = document.getElementById('touch-mode-label');
   const touchControlsEl = document.getElementById('touch-controls');
@@ -249,6 +252,17 @@ export function createHud({
     }
   }
 
+  function setRayTracing(enabled) {
+    const on = Boolean(enabled);
+    if (rtBtnEl) {
+      rtBtnEl.classList.toggle('is-on', on);
+      rtBtnEl.setAttribute('aria-pressed', String(on));
+    }
+    if (rtLabelEl) {
+      rtLabelEl.textContent = on ? '光追 ON' : '光追';
+    }
+  }
+
   function showCallout(text, tone = 'combo', durationMs = 1200) {
     if (!calloutEl) {
       return;
@@ -351,6 +365,11 @@ export function createHud({
   function handleMuteClick() {
     muteBtnEl?.blur();
     onToggleMute?.();
+  }
+
+  function handleRtClick() {
+    rtBtnEl?.blur();
+    onToggleRayTracing?.();
   }
 
   function updateFever(ratio = 0, active = false) {
@@ -768,6 +787,7 @@ export function createHud({
   cameraBtnEl?.addEventListener('click', handleCameraClick);
   cameraResetBtnEl?.addEventListener('click', handleCameraResetClick);
   muteBtnEl?.addEventListener('click', handleMuteClick);
+  rtBtnEl?.addEventListener('click', handleRtClick);
   autofireBtnEl?.addEventListener('click', handleAutoFireClick);
   bombBtnEl?.addEventListener('click', handleBombClick);
   openHangarBtnEl?.addEventListener('click', handleOpenHangarClick);
@@ -785,6 +805,7 @@ export function createHud({
     cameraBtnEl?.removeEventListener('click', handleCameraClick);
     cameraResetBtnEl?.removeEventListener('click', handleCameraResetClick);
     muteBtnEl?.removeEventListener('click', handleMuteClick);
+    rtBtnEl?.removeEventListener('click', handleRtClick);
     autofireBtnEl?.removeEventListener('click', handleAutoFireClick);
     bombBtnEl?.removeEventListener('click', handleBombClick);
     openHangarBtnEl?.removeEventListener('click', handleOpenHangarClick);
@@ -812,6 +833,7 @@ export function createHud({
     getTouchMode,
     updateLaneSlider,
     setMuted,
+    setRayTracing,
     showCallout,
     pulseMilestone,
     showStart,

@@ -13,6 +13,7 @@ import { createWeaponSystem } from './weapons.js';
 import { createBossManager } from './boss.js';
 import { createEventManager } from './events.js';
 import { createProgressionManager } from './progression.js';
+import { createRayTracer } from './raytracer.js';
 import { boxesOverlap } from './collision.js';
 
 function loadHighScore() {
@@ -80,6 +81,36 @@ export function createGame({ container, hud, onGameOver } = {}) {
   const weapons = createWeaponSystem(sceneCtx.scene, textures);
   const boss = createBossManager(sceneCtx.scene, textures);
   const events = createEventManager(sceneCtx.scene, textures);
+  const raytracer = createRayTracer(sceneCtx.renderer);
+
+  function renderFrame() {
+    if (raytracer.isEnabled()) {
+      raytracer.render({
+        camera: sceneCtx.camera,
+        scene: sceneCtx.scene,
+        biome: biomes.getCurrentBiome(),
+        nightFactor: biomes.getNightFactor(),
+        distance,
+        elapsed: runElapsed,
+        playerState: player.getState(),
+        skinId: progression.getActiveSkin().id,
+        firstPerson: sceneCtx.getCameraPreset().firstPerson,
+        shieldActive,
+        appleActive: appleRemaining > 0,
+        obstacles: obstacles.getActive(),
+        qblocks: obstacles.getQuestionBlocks(),
+        drones: obstacles.getDrones(),
+        ramps: obstacles.getRamps(),
+        boostPads: obstacles.getBoostPads(),
+        collectibles: collectibles.getActive(),
+        weaponVisuals: weapons.getActiveVisuals(),
+        bossVisual: boss.getVisualState(),
+        meteors: events.getActiveMeteors(),
+      });
+    } else {
+      sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+    }
+  }
 
   const player = createPlayer(sceneCtx.scene, textures, {
     onJump: () => {
@@ -539,7 +570,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       if (hitStopRemaining <= 0 && status === 'RUNNING') {
         enterGameOver();
       }
-      sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+      renderFrame();
       return;
     }
 
@@ -552,7 +583,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
         dashActive: false,
         isDucking: false,
       });
-      sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+      renderFrame();
       return;
     }
 
@@ -876,7 +907,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       });
     }
 
-    sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+    renderFrame();
   }
 
   function startRun() {
@@ -988,6 +1019,17 @@ export function createGame({ container, hud, onGameOver } = {}) {
     return muted;
   }
 
+  function toggleRayTracing() {
+    const on = raytracer.toggle();
+    hud?.setRayTracing?.(on);
+    hud?.showCallout(
+      on ? '✨ GLSL 即時光線追蹤：開' : '🎨 標準 WebGL 渲染',
+      on ? 'shield' : 'biome',
+      1150
+    );
+    return on;
+  }
+
   function unlockAudio() {
     audio.unlock();
   }
@@ -1056,7 +1098,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     hud?.hideStart();
     hud?.hideGameOver();
     pushHudUpdate();
-    sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+    renderFrame();
     return true;
   }
 
@@ -1106,6 +1148,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       orbit,
       touchMode: hud?.getTouchMode?.() ?? 'off',
       muted: audio.isMuted(),
+      rayTracing: raytracer.isEnabled(),
       weapon: Object.freeze({ type: weaponType, level: weaponLevel }),
       autoFire,
       bombs,
@@ -1154,6 +1197,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     applySkinAndUpgrades();
     hud?.setCameraLabel(sceneCtx.getCameraPreset().label);
     hud?.setMuted(audio.isMuted());
+    hud?.setRayTracing?.(raytracer.isEnabled());
     hud?.hideGameOver();
     hud?.hideHangar();
     hud?.showStart();
@@ -1165,7 +1209,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       dashActive: false,
       isDucking: false,
     });
-    sceneCtx.renderer.render(sceneCtx.scene, sceneCtx.camera);
+    renderFrame();
     rafId = requestAnimationFrame(tick);
   }
 
@@ -1181,6 +1225,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       rafId = 0;
     }
     timer.dispose();
+    raytracer.dispose();
     weapons.dispose();
     boss.dispose();
     events.dispose();
@@ -1210,6 +1255,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
     cycleCamera,
     resetCamera,
     toggleMute,
+    toggleRayTracing,
     unlockAudio,
     isReady,
     isGameOver,

@@ -25,6 +25,9 @@ const hud = createHud({
   onToggleMute: () => {
     game?.toggleMute();
   },
+  onToggleRayTracing: () => {
+    game?.toggleRayTracing();
+  },
   onToggleAutoFire: () => {
     game?.toggleAutoFire();
   },
@@ -96,6 +99,7 @@ input = createInputController({
   onCycleCamera: () => game.cycleCamera(),
   onResetCamera: () => game.resetCamera(),
   onToggleMute: () => game.toggleMute(),
+  onToggleRayTracing: () => game.toggleRayTracing(),
   onToggleAutoFire: () => game.toggleAutoFire(),
   onTriggerBomb: () => game.triggerBomb(),
   onManualFireChange: (active) => game.setManualFire(active),
