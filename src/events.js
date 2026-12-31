@@ -212,6 +212,14 @@ export function createEventManager(scene, textures) {
     });
   }
 
+  function getActiveMeteors() {
+    return activeMeteors.map((m) => ({
+      x: m.x,
+      y: m.y,
+      z: m.z,
+    }));
+  }
+
   function reset() {
     feverCharge = 0;
     feverRemaining = 0;
@@ -237,6 +245,7 @@ export function createEventManager(scene, textures) {
     maybeTriggerMeteor,
     update,
     getStatus,
+    getActiveMeteors,
     reset,
     dispose,
   };

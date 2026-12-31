@@ -380,6 +380,30 @@ export function createBossManager(scene, textures) {
     });
   }
 
+  function getVisualState() {
+    const def = BOSS_DEFS[variantIndex];
+    const activeBeams = [];
+    for (const b of beams) {
+      if (b.phase !== 'IDLE') {
+        activeBeams.push({
+          lane: b.lane,
+          x: laneToX(b.lane),
+          phase: b.phase,
+          color: b.warnMat.color.getHex(),
+        });
+      }
+    }
+    return {
+      active: state !== 'INACTIVE',
+      id: def.id,
+      x,
+      y,
+      z,
+      hitFlash,
+      beams: activeBeams,
+    };
+  }
+
   function reset() {
     state = 'INACTIVE';
     tier = 0;
@@ -419,6 +443,7 @@ export function createBossManager(scene, textures) {
     clearBeams,
     getHitbox,
     getStatus,
+    getVisualState,
     reset,
     dispose,
   };

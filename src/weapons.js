@@ -670,6 +670,37 @@ export function createWeaponSystem(scene, textures) {
     });
   }
 
+  function getActiveVisuals() {
+    const playerShots = activePlayer.map((b) => ({
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      type: b.type,
+      color: b.mat.color.getHex(),
+    }));
+    const enemyShots = activeEnemy.map((b) => ({
+      x: b.x,
+      y: b.y,
+      z: b.z,
+      size: b.size,
+    }));
+    const missiles = activeMissiles.map((m) => ({
+      x: m.x,
+      y: m.y,
+      z: m.z,
+    }));
+    const sw =
+      shockwaveTimer > 0
+        ? {
+            x: shockwave.mesh.position.x,
+            z: shockwave.mesh.position.z,
+            radius: shockwave.mesh.scale.x,
+            opacity: shockwave.mat.opacity,
+          }
+        : null;
+    return { playerShots, enemyShots, missiles, shockwave: sw };
+  }
+
   function reset() {
     for (let i = activePlayer.length - 1; i >= 0; i -= 1) {
       releasePlayerBullet(i);
@@ -704,6 +735,7 @@ export function createWeaponSystem(scene, textures) {
     update,
     clearEnemyBullets,
     getCounts,
+    getActiveVisuals,
     reset,
     dispose,
   };
