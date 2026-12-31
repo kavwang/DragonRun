@@ -189,6 +189,11 @@ export function createGame({ container, hud, onGameOver } = {}) {
   let started = false;
   let disposed = false;
 
+  // Rolling FPS tracker (300ms window, zero per-frame DOM writes)
+  let fpsFrameCount = 0;
+  let fpsWindowStart = performance.now();
+  let currentFps = 0;
+
   function applySkinAndUpgrades() {
     const skin = progression.getActiveSkin();
     player.setSkin(skin.id);
@@ -564,6 +569,17 @@ export function createGame({ container, hud, onGameOver } = {}) {
     rafId = requestAnimationFrame(tick);
     timer.update(ts);
     const dt = Math.max(0, Math.min(timer.getDelta(), 0.05));
+
+    // Update rolling FPS counter every ~300ms
+    fpsFrameCount += 1;
+    const nowMs = performance.now();
+    const fpsElapsed = nowMs - fpsWindowStart;
+    if (fpsElapsed >= 300) {
+      currentFps = Math.round((fpsFrameCount * 1000) / fpsElapsed);
+      fpsFrameCount = 0;
+      fpsWindowStart = nowMs;
+      hud?.updateFps?.(currentFps, raytracer.isEnabled());
+    }
 
     if (hitStopRemaining > 0) {
       hitStopRemaining -= dt;
@@ -1022,6 +1038,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
   function toggleRayTracing() {
     const on = raytracer.toggle();
     hud?.setRayTracing?.(on);
+    hud?.updateFps?.(currentFps, on);
     hud?.showCallout(
       on ? '✨ GLSL 即時光線追蹤：開' : '🎨 標準 WebGL 渲染',
       on ? 'shield' : 'biome',
@@ -1149,6 +1166,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
       touchMode: hud?.getTouchMode?.() ?? 'off',
       muted: audio.isMuted(),
       rayTracing: raytracer.isEnabled(),
+      fps: currentFps,
       weapon: Object.freeze({ type: weaponType, level: weaponLevel }),
       autoFire,
       bombs,

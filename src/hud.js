@@ -82,6 +82,7 @@ export function createHud({
   const powerupBarEl = document.getElementById('powerup-bar');
   const calloutEl = document.getElementById('callout-banner');
   const controlsHintEl = document.getElementById('controls-hint');
+  const fpsCounterEl = document.getElementById('fps-counter');
   const startOverlayEl = document.getElementById('start-overlay');
   const startBtnEl = document.getElementById('start-btn');
   const gameOverOverlayEl = document.getElementById('game-over-overlay');
@@ -97,6 +98,8 @@ export function createHud({
   let lastComboValue = null;
   let lastBiomeText = null;
   let lastCameraText = null;
+  let lastFpsText = null;
+  let lastFpsClass = '';
   let lastWeaponKey = '';
   let lastPowerUpKey = '';
   let calloutTimerId = 0;
@@ -260,6 +263,21 @@ export function createHud({
     }
     if (rtLabelEl) {
       rtLabelEl.textContent = on ? '光追 ON' : '光追';
+    }
+  }
+
+  function updateFps(fps, rtEnabled = false) {
+    if (!fpsCounterEl) return;
+    const val = Number.isFinite(fps) ? Math.max(0, Math.round(fps)) : 0;
+    const text = rtEnabled ? `${val} FPS • RT` : `${val} FPS`;
+    const cls = val >= 50 ? 'fps-good' : val >= 30 ? 'fps-mid' : 'fps-low';
+    if (text !== lastFpsText) {
+      fpsCounterEl.textContent = text;
+      lastFpsText = text;
+    }
+    if (cls !== lastFpsClass) {
+      fpsCounterEl.className = cls;
+      lastFpsClass = cls;
     }
   }
 
@@ -834,6 +852,7 @@ export function createHud({
     updateLaneSlider,
     setMuted,
     setRayTracing,
+    updateFps,
     showCallout,
     pulseMilestone,
     showStart,
