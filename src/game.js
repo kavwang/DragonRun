@@ -81,7 +81,7 @@ export function createGame({ container, hud, onGameOver } = {}) {
   const weapons = createWeaponSystem(sceneCtx.scene, textures);
   const boss = createBossManager(sceneCtx.scene, textures);
   const events = createEventManager(sceneCtx.scene, textures);
-  const raytracer = createRayTracer(sceneCtx.renderer);
+  const raytracer = createRayTracer(sceneCtx.renderer, textures);
 
   function renderFrame() {
     if (raytracer.isEnabled()) {

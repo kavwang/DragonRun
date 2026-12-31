@@ -4,6 +4,23 @@ import { CONFIG } from './config.js';
 const MAX_BOXES = 96;
 const MAX_LIGHTS = 10;
 
+const TEX_NONE = 0;
+const TEX_QBLOCK = 1;
+const TEX_EMPTY_BLOCK = 2;
+const TEX_PIPE = 3;
+const TEX_CACTUS = 4;
+const TEX_DINO_SKIN = 5;
+const TEX_DINO_BELLY = 6;
+const TEX_PTERO_WING = 7;
+const TEX_GEM = 8;
+const TEX_MUSHROOM = 9;
+const TEX_FIREBALL = 10;
+const TEX_TRACK = 11;
+const TEX_SAND = 12;
+const TEX_BOOST = 13;
+const TEX_RAMP = 14;
+const TEX_SHIELD = 15;
+
 const VERT_SHADER = /* glsl */ `
 out vec2 vUv;
 void main() {
@@ -20,6 +37,7 @@ in vec2 vUv;
 out vec4 fragColor;
 
 uniform sampler2D uBoxTex;
+uniform sampler2D uAtlasTex;
 uniform int uBoxCount;
 
 uniform vec3 uCamPos;
@@ -66,6 +84,24 @@ float hash21(vec2 p) {
   p = fract(p * vec2(123.34, 456.21));
   p += dot(p, p + 45.32);
   return fract(p.x * p.y);
+}
+
+vec3 sampleAtlasClamp(int texId, vec2 uv) {
+  int col = texId & 3;
+  int row = texId >> 2;
+  vec2 cuv = clamp(uv, 0.0, 0.9999);
+  int px = clamp(int(cuv.x * 32.0), 0, 31);
+  int py = clamp(int(cuv.y * 32.0), 0, 31);
+  return texelFetch(uAtlasTex, ivec2(col * 32 + px, row * 32 + py), 0).rgb;
+}
+
+vec3 sampleAtlasRepeat(int texId, vec2 uv) {
+  int col = texId & 3;
+  int row = texId >> 2;
+  vec2 fuv = clamp(fract(uv), 0.0, 0.9999);
+  int px = clamp(int(fuv.x * 32.0), 0, 31);
+  int py = clamp(int(fuv.y * 32.0), 0, 31);
+  return texelFetch(uAtlasTex, ivec2(col * 32 + px, row * 32 + py), 0).rgb;
 }
 
 vec3 getSky(vec3 rd) {
@@ -148,6 +184,10 @@ Hit traceScene(vec3 ro, vec3 rd) {
   vec3 invRd = 1.0 / safeRd;
 
   // 1. Dynamic voxel AABB boxes from DataTexture
+  int hitTexId = 0;
+  vec3 hitMin = vec3(0.0);
+  vec3 hitMax = vec3(0.0);
+
   for (int i = 0; i < ${MAX_BOXES}; i++) {
     if (i >= uBoxCount) break;
     vec4 d0 = texelFetch(uBoxTex, ivec2(0, i), 0);
@@ -159,18 +199,39 @@ Hit traceScene(vec3 ro, vec3 rd) {
     if (intersectBox(ro, invRd, d0.xyz, d1.xyz, tBox, nBox) && tBox < hit.t) {
       hit.t = tBox;
       hit.normal = nBox;
-      hit.pos = ro + rd * tBox;
       hit.albedo = d2.rgb;
       hit.refl = d0.w;
       hit.emit = d1.w;
       hit.kind = 0;
+      hitTexId = int(d2.w + 0.5);
+      hitMin = d0.xyz;
+      hitMax = d1.xyz;
+    }
+  }
 
-      // Subtle voxel pixel grain on non-emissive boxes
-      if (hit.emit < 0.25) {
-        vec2 fuv = abs(nBox.y) > 0.5 ? hit.pos.xz : (abs(nBox.x) > 0.5 ? hit.pos.zy : hit.pos.xy);
-        float grain = 0.91 + 0.16 * hash21(floor(fuv * 6.0 + vec2(0.0, uScrollZ * 0.0)));
-        hit.albedo *= grain;
+  if (hit.kind == 0) {
+    hit.pos = ro + rd * hit.t;
+    vec3 boxSize = max(hitMax - hitMin, vec3(1e-4));
+    vec3 localP = clamp((hit.pos - hitMin) / boxSize, 0.0, 1.0);
+    vec2 fuv;
+    if (hit.normal.z > 0.5) fuv = vec2(localP.x, 1.0 - localP.y);
+    else if (hit.normal.z < -0.5) fuv = vec2(1.0 - localP.x, 1.0 - localP.y);
+    else if (hit.normal.x > 0.5) fuv = vec2(1.0 - localP.z, 1.0 - localP.y);
+    else if (hit.normal.x < -0.5) fuv = vec2(localP.z, 1.0 - localP.y);
+    else if (hit.normal.y > 0.5) fuv = vec2(localP.x, localP.z);
+    else fuv = vec2(localP.x, 1.0 - localP.z);
+
+    if (hitTexId > 0) {
+      if (hitTexId == ${TEX_PIPE} && hit.normal.y > 0.5 && abs(fuv.x - 0.5) < 0.35 && abs(fuv.y - 0.5) < 0.35) {
+        hit.albedo = vec3(0.02, 0.18, 0.09);
+        hit.refl = 0.03;
+      } else {
+        hit.albedo *= sampleAtlasClamp(hitTexId, fuv);
       }
+    } else if (hit.emit < 0.25) {
+      vec2 faceDim = abs(hit.normal.y) > 0.5 ? boxSize.xz : (abs(hit.normal.x) > 0.5 ? boxSize.zy : boxSize.xy);
+      float grain = 0.93 + 0.14 * hash21(floor(fuv * faceDim * 8.0));
+      hit.albedo *= grain;
     }
   }
 
@@ -204,12 +265,10 @@ Hit traceScene(vec3 ro, vec3 rd) {
       float wz = gp.z - uScrollZ;
 
       if (abs(gp.x) <= 4.5) {
-        // Track surface with crisp voxel checker-grain
-        vec2 tile = floor(vec2(gp.x, wz) * 2.0);
-        float noise = 0.88 + 0.22 * hash21(tile);
+        // Track surface sampled from crisp pixel atlas + biome tint
         bool isCenter = abs(gp.x) < 1.5;
         vec3 base = isCenter ? uTrackColorA : uTrackColorB;
-        hit.albedo = base * noise;
+        hit.albedo = sampleAtlasRepeat(${TEX_TRACK}, vec2((gp.x + 1.5) / 3.0, wz / 3.0)) * base;
         hit.refl = uTrackReflect;
 
         // Crisp lane divider dashes at x = -1.5 & +1.5
@@ -221,14 +280,15 @@ Hit traceScene(vec3 ro, vec3 rd) {
           hit.emit = uNetherFactor * 0.25;
         }
       } else {
-        // Desert / Mesa / Night / Nether floor
-        vec2 stile = floor(vec2(gp.x, wz) * 1.15);
-        float sn = 0.86 + 0.26 * hash21(stile);
-        hit.albedo = uSandColor * sn;
+        // Desert / Mesa / Night / Nether floor sampled from sand atlas + biome tint
+        hit.albedo = sampleAtlasRepeat(${TEX_SAND}, vec2(gp.x / 3.125, wz / 3.0)) * uSandColor;
         hit.refl = uNetherFactor > 0.5 ? 0.28 : 0.04;
-        if (uNetherFactor > 0.5 && hash21(stile + 17.3) > 0.82) {
-          hit.albedo = vec3(1.0, 0.36, 0.08);
-          hit.emit = 0.55;
+        if (uNetherFactor > 0.5) {
+          vec2 stile = floor(vec2(gp.x, wz) * 1.15);
+          if (hash21(stile + 17.3) > 0.82) {
+            hit.albedo = vec3(1.0, 0.36, 0.08);
+            hit.emit = 0.55;
+          }
         }
       }
     }
@@ -262,7 +322,8 @@ float traceShadow(vec3 ro, vec3 sunDir) {
 
 vec3 shadeHit(Hit hit, vec3 rd) {
   if (hit.emit >= 0.9) {
-    return hit.albedo * (1.15 + hit.emit * 0.65);
+    vec3 linEmit = pow(max(hit.albedo, vec3(0.0)), vec3(2.2));
+    return linEmit * (1.15 + hit.emit * 0.65);
   }
 
   vec3 n = hit.normal;
@@ -276,7 +337,7 @@ vec3 shadeHit(Hit hit, vec3 rd) {
   vec3 linAmb = pow(max(uAmbientColor, vec3(0.0)), vec3(2.2));
 
   // Ambient + subtle hemisphere bounce
-  vec3 hemi = mix(linAmb * 0.42, linSkyH * 0.36, n.y * 0.5 + 0.5);
+  vec3 hemi = mix(linAmb * 0.42, mix(linAmb, linSkyH, 0.45) * 0.38, n.y * 0.5 + 0.5);
   vec3 col = linAlbedo * (hemi * (0.68 - uNightFactor * 0.25) + uSunColor * ndl * shadow * 1.15);
 
   // Sun specular highlight on reflective surfaces
@@ -339,7 +400,11 @@ void main() {
         float rfog = smoothstep(45.0, 145.0, h2.t);
         rCol = mix(rCol, linSkyH, rfog);
       }
-      col = mix(col, rCol, clamp(fresnel, 0.0, 0.78));
+      float reflWeight = clamp(fresnel, 0.0, 0.78);
+      if (h1.kind == 1 && h2.kind < 0) {
+        reflWeight *= mix(0.16, 0.48, max(uNightFactor, uNetherFactor));
+      }
+      col = mix(col, rCol, reflWeight);
     }
 
     // Distance atmospheric fog matched to current biome
@@ -383,13 +448,112 @@ function loadInitialRt() {
   }
 }
 
-export function createRayTracer(renderer) {
+function buildAtlasTexture(textures) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 128, 128);
+
+  const drawTile = (id, tex) => {
+    if (!tex?.image) return;
+    const col = id & 3;
+    const row = id >> 2;
+    ctx.drawImage(tex.image, col * 32, row * 32, 32, 32);
+  };
+
+  drawTile(TEX_QBLOCK, textures?.questionBlock);
+  drawTile(TEX_EMPTY_BLOCK, textures?.emptyBlock);
+  drawTile(TEX_PIPE, textures?.pipeGreen);
+  drawTile(TEX_CACTUS, textures?.cactus);
+  drawTile(TEX_DINO_SKIN, textures?.dinoSkin);
+  drawTile(TEX_DINO_BELLY, textures?.dinoBelly);
+  drawTile(TEX_PTERO_WING, textures?.pteroWing);
+  drawTile(TEX_GEM, textures?.gemFacet);
+  drawTile(TEX_MUSHROOM, textures?.mushroomCap);
+  drawTile(TEX_FIREBALL, textures?.enemyFireball);
+  drawTile(TEX_TRACK, textures?.trackLane);
+  drawTile(TEX_SAND, textures?.sand);
+
+  // TEX_BOOST (13): dark slate base + 3 bright alternating cyan/yellow '^' chevrons pointing to y=0 (-Z)
+  {
+    const ox = (TEX_BOOST & 3) * 32;
+    const oy = (TEX_BOOST >> 2) * 32;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(ox, oy, 32, 32);
+    const chevronColors = ['#22d3ee', '#fef08a', '#22d3ee'];
+    const apexYs = [3, 12, 21];
+    for (let c = 0; c < 3; c += 1) {
+      ctx.fillStyle = chevronColors[c];
+      const ay = apexYs[c];
+      for (let dx = 0; dx <= 11; dx += 1) {
+        const y = ay + Math.floor(dx * 0.65);
+        ctx.fillRect(ox + 15 - dx, oy + y, 2, 3);
+        ctx.fillRect(ox + 15 + dx, oy + y, 2, 3);
+      }
+    }
+  }
+
+  // TEX_RAMP (14): slate stripes + gold launch lip near y=0 (-Z) + 3 cyan horizontal launch strips
+  {
+    const ox = (TEX_RAMP & 3) * 32;
+    const oy = (TEX_RAMP >> 2) * 32;
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(ox, oy, 32, 32);
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(ox, oy + 7, 32, 4);
+    ctx.fillRect(ox, oy + 15, 32, 4);
+    ctx.fillRect(ox, oy + 23, 32, 4);
+    // Gold launch lip near y=0
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(ox, oy, 32, 6);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(ox, oy, 32, 2);
+    // 3 cyan horizontal launch strips
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(ox + 4, oy + 10, 24, 3);
+    ctx.fillRect(ox + 4, oy + 17, 24, 3);
+    ctx.fillRect(ox + 4, oy + 24, 24, 3);
+  }
+
+  // TEX_SHIELD (15): light border, sky-blue face, crisp white '+' cross center
+  {
+    const ox = (TEX_SHIELD & 3) * 32;
+    const oy = (TEX_SHIELD >> 2) * 32;
+    ctx.fillStyle = '#e0f2fe';
+    ctx.fillRect(ox, oy, 32, 32);
+    ctx.fillStyle = '#0ea5e9';
+    ctx.fillRect(ox + 3, oy + 3, 26, 26);
+    ctx.fillStyle = '#0284c7';
+    ctx.fillRect(ox + 3, oy + 25, 26, 4);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(ox + 3, oy + 3, 26, 3);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(ox + 13, oy + 7, 6, 18);
+    ctx.fillRect(ox + 7, oy + 13, 18, 6);
+  }
+
+  const atlasTex = new THREE.CanvasTexture(canvas);
+  atlasTex.magFilter = THREE.NearestFilter;
+  atlasTex.minFilter = THREE.NearestFilter;
+  atlasTex.generateMipmaps = false;
+  atlasTex.flipY = false;
+  atlasTex.colorSpace = THREE.NoColorSpace;
+  atlasTex.needsUpdate = true;
+  return atlasTex;
+}
+
+export function createRayTracer(renderer, textures = null) {
   const boxData = new Float32Array(4 * MAX_BOXES * 4);
   const boxTex = new THREE.DataTexture(boxData, 4, MAX_BOXES, THREE.RGBAFormat, THREE.FloatType);
   boxTex.magFilter = THREE.NearestFilter;
   boxTex.minFilter = THREE.NearestFilter;
   boxTex.generateMipmaps = false;
   boxTex.needsUpdate = true;
+
+  const atlasTex = buildAtlasTexture(textures);
 
   const lightPos = [];
   const lightColor = [];
@@ -403,6 +567,7 @@ export function createRayTracer(renderer) {
 
   const uniforms = {
     uBoxTex: { value: boxTex },
+    uAtlasTex: { value: atlasTex },
     uBoxCount: { value: 0 },
     uCamPos: { value: new THREE.Vector3() },
     uCamRight: { value: new THREE.Vector3(1, 0, 0) },
@@ -415,12 +580,12 @@ export function createRayTracer(renderer) {
     uSkyTop: { value: new THREE.Vector3(0.32, 0.62, 0.98) },
     uSkyHorizon: { value: new THREE.Vector3(0.62, 0.84, 1.0) },
     uAmbientColor: { value: new THREE.Vector3(0.76, 0.86, 0.96) },
-    uTrackColorA: { value: new THREE.Vector3(0.68, 0.52, 0.32) },
-    uTrackColorB: { value: new THREE.Vector3(0.58, 0.44, 0.27) },
-    uSandColor: { value: new THREE.Vector3(0.86, 0.76, 0.52) },
-    uCurbColor: { value: new THREE.Vector3(0.74, 0.55, 0.33) },
-    uDividerColor: { value: new THREE.Vector3(0.95, 0.90, 0.76) },
-    uTrackReflect: { value: 0.32 },
+    uTrackColorA: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+    uTrackColorB: { value: new THREE.Vector3(0.95, 0.90, 0.84) },
+    uSandColor: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+    uCurbColor: { value: new THREE.Vector3(0.85, 0.67, 0.43) },
+    uDividerColor: { value: new THREE.Vector3(0.95, 0.89, 0.76) },
+    uTrackReflect: { value: 0.26 },
     uScrollZ: { value: 0 },
     uTime: { value: 0 },
     uNightFactor: { value: 0 },
@@ -453,7 +618,7 @@ export function createRayTracer(renderer) {
   const camUp = new THREE.Vector3();
   const tmpColor = new THREE.Color();
 
-  function pushBox(cx, cy, cz, w, h, d, rgb, refl = 0.1, emit = 0.0) {
+  function pushBox(cx, cy, cz, w, h, d, rgb, refl = 0.1, emit = 0.0, texId = 0) {
     if (boxCount >= MAX_BOXES) return;
     const base = boxCount * 16;
     const hw = w * 0.5;
@@ -472,7 +637,7 @@ export function createRayTracer(renderer) {
     boxData[base + 8] = rgb[0];
     boxData[base + 9] = rgb[1];
     boxData[base + 10] = rgb[2];
-    boxData[base + 11] = 0;
+    boxData[base + 11] = texId;
 
     boxCount += 1;
   }
@@ -486,7 +651,7 @@ export function createRayTracer(renderer) {
 
   function setEnabled(next, { persist = true } = {}) {
     enabled = Boolean(next);
-    const targetRatio = enabled ? (isCoarse ? 0.48 : 0.65) : defaultPixelRatio;
+    const targetRatio = enabled ? (isCoarse ? 0.52 : 0.72) : defaultPixelRatio;
     renderer.setPixelRatio(targetRatio);
     const size = renderer.getSize(new THREE.Vector2());
     renderer.setSize(size.x, size.y, false);
@@ -555,65 +720,70 @@ export function createRayTracer(renderer) {
       uniforms.uSkyHorizon.value.set(tmpColor.r, tmpColor.g, tmpColor.b);
       uniforms.uSkyTop.value.set(tmpColor.r * 0.52, tmpColor.g * 0.62, Math.min(1, tmpColor.b * 0.92 + 0.08));
     }
+    const setVecFromHex = (vec, hex, fallback) => {
+      const arr = hexToRgbArray(Number.isFinite(hex) ? hex : fallback);
+      vec.set(arr[0], arr[1], arr[2]);
+    };
+    setVecFromHex(uniforms.uTrackColorA.value, biome?.centerLaneTint, 0xffffff);
+    setVecFromHex(uniforms.uTrackColorB.value, biome?.sideLaneTint, 0xf2e6d5);
+    setVecFromHex(uniforms.uSandColor.value, biome?.sandTint, 0xffffff);
+    setVecFromHex(uniforms.uDividerColor.value, biome?.dividerColor, 0xf2e3c2);
+    setVecFromHex(uniforms.uCurbColor.value, biome?.curbLight, 0xd8aa6e);
+
     if (bId === 'mesa') {
       uniforms.uSunDir.value.set(-0.45, 0.34, -0.75).normalize();
       uniforms.uSunColor.value.set(1.0, 0.68, 0.42);
-      uniforms.uTrackColorA.value.set(0.75, 0.48, 0.32);
-      uniforms.uTrackColorB.value.set(0.62, 0.38, 0.24);
-      uniforms.uSandColor.value.set(0.84, 0.46, 0.28);
-      uniforms.uCurbColor.value.set(0.70, 0.34, 0.20);
       uniforms.uTrackReflect.value = 0.36;
     } else if (bId === 'night') {
       uniforms.uSunDir.value.set(0.32, 0.62, -0.62).normalize();
       uniforms.uSunColor.value.set(0.72, 0.80, 1.0);
-      uniforms.uTrackColorA.value.set(0.30, 0.35, 0.52);
-      uniforms.uTrackColorB.value.set(0.24, 0.28, 0.44);
-      uniforms.uSandColor.value.set(0.20, 0.25, 0.38);
-      uniforms.uCurbColor.value.set(0.34, 0.40, 0.54);
       uniforms.uTrackReflect.value = 0.48;
     } else if (bId === 'nether') {
       uniforms.uSunDir.value.set(0.0, 0.45, -0.82).normalize();
       uniforms.uSunColor.value.set(1.0, 0.48, 0.16);
-      uniforms.uTrackColorA.value.set(0.36, 0.32, 0.34);
-      uniforms.uTrackColorB.value.set(0.28, 0.14, 0.14);
-      uniforms.uSandColor.value.set(0.62, 0.18, 0.08);
-      uniforms.uCurbColor.value.set(0.55, 0.10, 0.10);
       uniforms.uTrackReflect.value = 0.46;
     } else {
       uniforms.uSunDir.value.set(0.42, 0.72, 0.28).normalize();
       uniforms.uSunColor.value.set(1.0, 0.96, 0.85);
-      uniforms.uTrackColorA.value.set(0.68, 0.52, 0.32);
-      uniforms.uTrackColorB.value.set(0.58, 0.44, 0.27);
-      uniforms.uSandColor.value.set(0.88, 0.78, 0.54);
-      uniforms.uCurbColor.value.set(0.72, 0.52, 0.30);
-      uniforms.uTrackReflect.value = 0.32;
+      uniforms.uTrackReflect.value = 0.26;
     }
 
     // 3. Pack Articulated Voxel Dinosaur (omitted in First-Person)
     if (playerState && !firstPerson) {
       const sp = skinPalette(skinId);
+      const isClassic = skinId === 'classic';
       const px = playerState.x;
       const py = playerState.y;
       const pz = CONFIG.PLAYER_Z;
       const s = playerState.megaScale || 1;
       const duck = playerState.isDucking ? 0.55 : 1.0;
-      const skinCol = appleActive ? [1.0, 0.86, 0.22] : sp.skin;
+      const skinTex = isClassic ? TEX_DINO_SKIN : TEX_NONE;
+      const bellyTex = isClassic ? TEX_DINO_BELLY : TEX_NONE;
+      const skinCol = isClassic
+        ? (appleActive ? [1.0, 0.92, 0.45] : [1, 1, 1])
+        : (appleActive ? [1.0, 0.86, 0.22] : sp.skin);
+      const bellyCol = isClassic
+        ? (appleActive ? [1.0, 0.95, 0.65] : [1, 1, 1])
+        : sp.belly;
+      const eyeCol = skinId === 'ender' ? [0.91, 0.47, 0.98] : [1, 1, 1];
       const skinEmit = appleActive ? 0.45 : 0.0;
       const stride = Math.sin(elapsed * 11) * (playerState.isGrounded ? 0.22 : 0.12) * s;
 
       // Legs
-      pushBox(px - 0.28 * s, py + 0.38 * duck * s, pz + stride, 0.30 * s, 0.76 * duck * s, 0.34 * s, skinCol, sp.refl, skinEmit);
-      pushBox(px + 0.28 * s, py + 0.38 * duck * s, pz - stride, 0.30 * s, 0.76 * duck * s, 0.34 * s, skinCol, sp.refl, skinEmit);
+      pushBox(px - 0.28 * s, py + 0.38 * duck * s, pz + stride, 0.30 * s, 0.76 * duck * s, 0.34 * s, skinCol, sp.refl, skinEmit, skinTex);
+      pushBox(px + 0.28 * s, py + 0.38 * duck * s, pz - stride, 0.30 * s, 0.76 * duck * s, 0.34 * s, skinCol, sp.refl, skinEmit, skinTex);
       // Torso & belly
-      pushBox(px, py + 1.05 * duck * s, pz - 0.05 * s, 0.84 * s, 0.72 * duck * s, 0.96 * s, skinCol, sp.refl, skinEmit);
-      pushBox(px, py + 0.96 * duck * s, pz - 0.54 * s, 0.62 * s, 0.50 * duck * s, 0.14 * s, sp.belly, sp.refl * 0.7, skinEmit * 0.5);
+      pushBox(px, py + 1.05 * duck * s, pz - 0.05 * s, 0.84 * s, 0.72 * duck * s, 0.96 * s, skinCol, sp.refl, skinEmit, skinTex);
+      pushBox(px, py + 0.96 * duck * s, pz - 0.54 * s, 0.62 * s, 0.50 * duck * s, 0.14 * s, bellyCol, sp.refl * 0.7, skinEmit * 0.5, bellyTex);
       // Crest
-      pushBox(px, py + 1.50 * duck * s, pz + 0.02 * s, 0.16 * s, 0.22 * duck * s, 0.65 * s, sp.crest, 0.35, skinEmit);
-      // Head & snout
-      pushBox(px, py + 1.62 * duck * s, pz - 0.58 * s, 0.68 * s, 0.52 * duck * s, 0.66 * s, skinCol, sp.refl, skinEmit);
-      pushBox(px, py + 1.56 * duck * s, pz - 1.05 * s, 0.50 * s, 0.30 * duck * s, 0.44 * s, skinCol, sp.refl, skinEmit);
+      pushBox(px, py + 1.50 * duck * s, pz + 0.02 * s, 0.16 * s, 0.22 * duck * s, 0.65 * s, sp.crest, 0.35, skinEmit, TEX_NONE);
+      // Head, snout & crisp eyes
+      pushBox(px, py + 1.62 * duck * s, pz - 0.58 * s, 0.68 * s, 0.52 * duck * s, 0.66 * s, skinCol, sp.refl, skinEmit, skinTex);
+      pushBox(px, py + 1.56 * duck * s, pz - 1.05 * s, 0.50 * s, 0.30 * duck * s, 0.44 * s, skinCol, sp.refl, skinEmit, skinTex);
+      pushBox(px - 0.35 * s, py + 1.66 * duck * s, pz - 0.62 * s, 0.06 * s, 0.12 * duck * s, 0.14 * s, eyeCol, 0.2, skinId === 'ender' ? 0.5 : 0.0, TEX_NONE);
+      pushBox(px + 0.35 * s, py + 1.66 * duck * s, pz - 0.62 * s, 0.06 * s, 0.12 * duck * s, 0.14 * s, eyeCol, 0.2, skinId === 'ender' ? 0.5 : 0.0, TEX_NONE);
       // Tail
-      pushBox(px, py + 0.98 * duck * s, pz + 0.82 * s, 0.38 * s, 0.34 * duck * s, 0.88 * s, skinCol, sp.refl, skinEmit);
+      pushBox(px, py + 0.98 * duck * s, pz + 0.82 * s, 0.38 * s, 0.34 * duck * s, 0.88 * s, skinCol, sp.refl, skinEmit, skinTex);
 
       if (shieldActive) {
         pushLight(px, py + 1.1, pz, [0.22, 0.74, 0.98], 2.2);
@@ -637,22 +807,32 @@ export function createRayTracer(renderer) {
         : bossVisual.id === 'magma'
         ? [0.20, 0.14, 0.12]
         : [0.36, 0.10, 0.44];
+      const wingTex = !flash && bossVisual.id !== 'turtle' ? TEX_PTERO_WING : TEX_NONE;
+      const wingCol = flash
+        ? [1, 1, 1]
+        : bossVisual.id === 'turtle'
+        ? bodyCol
+        : bossVisual.id === 'ender'
+        ? [0.45, 0.25, 0.65]
+        : bossVisual.id === 'magma'
+        ? [0.65, 0.35, 0.25]
+        : [1.0, 0.52, 0.62];
       const coreCol =
         bossVisual.id === 'ender' ? [0.92, 0.30, 0.96] : [1.0, 0.35, 0.12];
 
-      pushBox(bx, by, bz, 3.0, 1.8, 3.0, bodyCol, 0.35, flash ? 0.8 : 0.0);
-      pushBox(bx - 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, bodyCol, 0.25, 0.0);
-      pushBox(bx + 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, bodyCol, 0.25, 0.0);
-      pushBox(bx, by, bz + 1.65, 1.2, 0.9, 0.3, coreCol, 0.4, 1.2);
+      pushBox(bx, by, bz, 3.0, 1.8, 3.0, bodyCol, 0.35, flash ? 0.8 : 0.0, TEX_NONE);
+      pushBox(bx - 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, wingCol, 0.25, 0.0, wingTex);
+      pushBox(bx + 3.0, by + 0.35, bz, 2.8, 0.32, 1.8, wingCol, 0.25, 0.0, wingTex);
+      pushBox(bx, by, bz + 1.65, 1.2, 0.9, 0.3, coreCol, 0.4, 1.2, TEX_NONE);
       pushLight(bx, by + 0.2, bz + 1.8, coreCol, 4.0);
 
       for (const bm of bossVisual.beams || []) {
         const bc = hexToRgbArray(bm.color || 0xd946ef);
         if (bm.phase === 'FIRE') {
-          pushBox(bm.x, 1.15, -14, 1.2, 2.2, 40, bc, 0.1, 1.6);
+          pushBox(bm.x, 1.15, -14, 1.2, 2.2, 40, bc, 0.1, 1.6, TEX_NONE);
           pushLight(bm.x, 1.5, -8, bc, 4.5);
         } else {
-          pushBox(bm.x, 0.05, -14, 1.2, 0.08, 40, bc, 0.1, 1.0);
+          pushBox(bm.x, 0.05, -14, 1.2, 0.08, 40, bc, 0.1, 1.0, TEX_NONE);
         }
       }
     }
@@ -662,19 +842,19 @@ export function createRayTracer(renderer) {
       for (const b of weaponVisuals.playerShots) {
         const rgb = hexToRgbArray(b.color);
         if (b.type === 'laser') {
-          pushBox(b.x, b.y, b.z, 0.32, 0.32, 3.2, rgb, 0.1, 1.5);
+          pushBox(b.x, b.y, b.z, 0.32, 0.32, 3.2, rgb, 0.1, 1.5, TEX_NONE);
           pushLight(b.x, b.y, b.z, rgb, 2.8);
         } else {
-          pushBox(b.x, b.y, b.z, 0.34, 0.34, 0.78, rgb, 0.1, 1.35);
+          pushBox(b.x, b.y, b.z, 0.34, 0.34, 0.78, rgb, 0.1, 1.35, TEX_NONE);
           pushLight(b.x, b.y, b.z, rgb, 1.8);
         }
       }
       for (const m of weaponVisuals.missiles) {
-        pushBox(m.x, m.y, m.z, 0.28, 0.28, 0.9, [1.0, 0.9, 0.4], 0.3, 1.2);
+        pushBox(m.x, m.y, m.z, 0.28, 0.28, 0.9, [1.0, 0.9, 0.4], 0.3, 1.2, TEX_NONE);
         pushLight(m.x, m.y, m.z, [1.0, 0.7, 0.2], 2.0);
       }
       for (const e of weaponVisuals.enemyShots) {
-        pushBox(e.x, e.y, e.z, e.size * 1.15, e.size * 1.15, e.size * 1.15, [1.0, 0.12, 0.26], 0.2, 1.45);
+        pushBox(e.x, e.y, e.z, e.size * 1.15, e.size * 1.15, e.size * 1.15, [1, 1, 1], 0.2, 0.95, TEX_FIREBALL);
         pushLight(e.x, e.y, e.z, [1.0, 0.16, 0.26], 3.2);
       }
       if (weaponVisuals.shockwave) {
@@ -685,41 +865,59 @@ export function createRayTracer(renderer) {
 
     // 6. Pack Falling Meteors
     for (const mt of meteors) {
-      pushBox(mt.x, mt.y, mt.z, 1.25, 1.25, 1.25, [1.0, 0.28, 0.08], 0.1, 1.4);
+      pushBox(mt.x, mt.y, mt.z, 1.25, 1.25, 1.25, [1, 1, 1], 0.1, 0.95, TEX_FIREBALL);
       pushLight(mt.x, Math.max(1.2, mt.y), mt.z, [1.0, 0.36, 0.10], 3.5);
     }
 
     // 7. Pack Mario ? Blocks, Drones, Ramps, Boost Pads
     for (const qb of qblocks) {
-      const col = qb.used ? [0.46, 0.25, 0.12] : [0.98, 0.72, 0.10];
-      pushBox(qb.x, qb.y, qb.z, 1.18, 1.18, 1.18, col, qb.used ? 0.08 : 0.38, qb.used ? 0.0 : 0.25);
+      if (qb.used) {
+        pushBox(qb.x, qb.y, qb.z, 1.18, 1.18, 1.18, [1, 1, 1], 0.08, 0.0, TEX_EMPTY_BLOCK);
+      } else {
+        pushBox(qb.x, qb.y, qb.z, 1.18, 1.18, 1.18, [1, 1, 1], 0.32, 0.24, TEX_QBLOCK);
+      }
     }
     for (const dr of drones) {
-      pushBox(dr.x, dr.y + 0.22, dr.z, 1.6, 0.48, 1.15, [0.95, 0.96, 0.98], 0.35, 0.0);
-      pushBox(dr.x, dr.y - 0.42, dr.z, 0.78, 0.74, 0.78, [0.98, 0.85, 0.25], 0.3, 0.2);
+      pushBox(dr.x, dr.y + 0.22, dr.z, 1.6, 0.48, 1.15, [0.95, 0.96, 0.98], 0.35, 0.0, TEX_NONE);
+      pushBox(dr.x, dr.y + 0.49, dr.z, 1.56, 0.12, 0.42, [0.94, 0.27, 0.27], 0.25, 0.0, TEX_NONE);
+      pushBox(dr.x, dr.y - 0.42, dr.z, 0.78, 0.74, 0.78, [1.0, 0.96, 0.72], 0.28, 0.20, TEX_QBLOCK);
     }
     for (const r of ramps) {
-      pushBox(r.x, 0.45, r.z, 1.85, 0.9, 2.8, [0.95, 0.78, 0.15], 0.35, 0.2);
+      pushBox(r.x, 0.45, r.z, 1.85, 0.9, 2.8, [1, 1, 1], 0.32, 0.18, TEX_RAMP);
     }
     for (const bp of boostPads) {
-      pushBox(bp.x, 0.06, bp.z, 1.9, 0.1, 3.0, [0.14, 0.85, 0.95], 0.55, 0.65);
+      pushBox(bp.x, 0.06, bp.z, 1.9, 0.1, 3.0, [1, 1, 1], 0.45, 0.55, TEX_BOOST);
     }
 
-    // 8. Pack Nearest Collectibles (highly reflective glowing gems & power-ups)
+    // 8. Pack Nearest Collectibles (highly reflective glowing gems & textured power-ups)
     for (const c of collectibles) {
       if (c.z > 12 || c.z < -95) continue;
       if (c.category === 'gem') {
-        pushBox(c.x, c.y, c.z, 0.52, 0.62, 0.52, [0.18, 0.90, 0.78], 0.75, 0.55);
+        pushBox(c.x, c.y, c.z, 0.52, 0.62, 0.52, [1, 1, 1], 0.72, 0.45, TEX_GEM);
         pushLight(c.x, c.y, c.z, [0.18, 0.90, 0.78], 1.3);
-      } else {
-        const pCol =
-          c.kind === 'apple' ? [1.0, 0.82, 0.12]
-          : c.kind === 'shield' ? [0.18, 0.72, 0.98]
-          : c.kind === 'mushroom' ? [0.94, 0.25, 0.25]
-          : c.kind === 'raiden' ? (c.weaponType === 'laser' ? [0.22, 0.75, 1.0] : [1.0, 0.32, 0.18])
-          : [0.68, 0.38, 0.98];
-        pushBox(c.x, c.y, c.z, 0.88, 0.88, 0.88, pCol, 0.55, 0.6);
+      } else if (c.kind === 'mushroom') {
+        pushBox(c.x, c.y - 0.20, c.z, 0.54, 0.42, 0.54, [0.99, 0.95, 0.78], 0.15, 0.0, TEX_NONE);
+        pushBox(c.x, c.y + 0.22, c.z, 0.94, 0.52, 0.94, [1, 1, 1], 0.42, 0.22, TEX_MUSHROOM);
+        pushLight(c.x, c.y, c.z, [0.94, 0.25, 0.25], 2.2);
+      } else if (c.kind === 'shield') {
+        pushBox(c.x, c.y, c.z, 0.88, 0.88, 0.88, [1, 1, 1], 0.55, 0.45, TEX_SHIELD);
+        pushLight(c.x, c.y, c.z, [0.18, 0.72, 0.98], 2.2);
+      } else if (c.kind === 'apple') {
+        pushBox(c.x, c.y, c.z, 0.76, 0.70, 0.76, [1.0, 0.82, 0.12], 0.55, 0.6, TEX_NONE);
+        pushBox(c.x + 0.14, c.y + 0.44, c.z, 0.30, 0.16, 0.18, [0.29, 0.87, 0.50], 0.25, 0.2, TEX_NONE);
+        pushLight(c.x, c.y, c.z, [1.0, 0.82, 0.12], 2.2);
+      } else if (c.kind === 'raiden') {
+        const pCol = c.weaponType === 'laser' ? [0.22, 0.75, 1.0] : [1.0, 0.32, 0.18];
+        pushBox(c.x, c.y, c.z, 0.74, 0.56, 0.56, pCol, 0.5, 0.65, TEX_NONE);
+        pushBox(c.x - 0.38, c.y, c.z, 0.16, 0.72, 0.72, [0.89, 0.91, 0.94], 0.55, 0.05, TEX_NONE);
+        pushBox(c.x + 0.38, c.y, c.z, 0.16, 0.72, 0.72, [0.89, 0.91, 0.94], 0.55, 0.05, TEX_NONE);
         pushLight(c.x, c.y, c.z, pCol, 2.2);
+      } else {
+        // Magnet U-shape
+        pushBox(c.x, c.y - 0.28, c.z, 0.82, 0.26, 0.34, [0.94, 0.27, 0.27], 0.35, 0.35, TEX_NONE);
+        pushBox(c.x - 0.28, c.y + 0.12, c.z, 0.26, 0.62, 0.34, [0.94, 0.27, 0.27], 0.35, 0.35, TEX_NONE);
+        pushBox(c.x + 0.28, c.y + 0.12, c.z, 0.26, 0.62, 0.34, [0.23, 0.51, 0.96], 0.35, 0.35, TEX_NONE);
+        pushLight(c.x, c.y, c.z, [0.68, 0.38, 0.98], 2.2);
       }
     }
 
@@ -727,20 +925,22 @@ export function createRayTracer(renderer) {
     for (const obs of obstacles) {
       if (obs.z > 12 || obs.z < -105) continue;
       if (obs.type === 'pipe') {
-        pushBox(obs.x, 0.64, obs.z, 1.16, 1.28, 1.16, [0.12, 0.74, 0.32], 0.38, 0.0);
-        pushBox(obs.x, 1.50, obs.z, 1.42, 0.44, 1.42, [0.22, 0.88, 0.44], 0.42, 0.0);
+        pushBox(obs.x, 0.64, obs.z, 1.16, 1.28, 1.16, [1, 1, 1], 0.36, 0.0, TEX_PIPE);
+        pushBox(obs.x, 1.50, obs.z, 1.42, 0.44, 1.42, [0.95, 1.0, 0.97], 0.42, 0.0, TEX_PIPE);
       } else if (obs.type === 'boulder') {
-        pushBox(obs.x, 0.72, obs.z, 1.32, 1.32, 1.32, [0.48, 0.44, 0.42], 0.15, 0.15);
+        pushBox(obs.x, 0.72, obs.z, 1.22, 1.22, 1.22, [0.68, 0.64, 0.60], 0.12, 0.08, TEX_EMPTY_BLOCK);
+        pushBox(obs.x, 0.72, obs.z, 0.74, 0.74, 1.36, [0.98, 0.45, 0.09], 0.2, 0.95, TEX_NONE);
       } else if (obs.type === 'pterosaur') {
         const wingY = obs.y + Math.sin(elapsed * 10.5) * 0.16;
-        pushBox(obs.x, obs.y, obs.z, 0.5, 0.42, 1.15, [0.55, 0.24, 0.48], 0.22, 0.0);
-        pushBox(obs.x - 0.75, wingY, obs.z, 0.95, 0.12, 0.6, [0.68, 0.32, 0.58], 0.15, 0.0);
-        pushBox(obs.x + 0.75, wingY, obs.z, 0.95, 0.12, 0.6, [0.68, 0.32, 0.58], 0.15, 0.0);
+        pushBox(obs.x, obs.y, obs.z, 0.5, 0.42, 1.15, [0.55, 0.24, 0.48], 0.22, 0.0, TEX_NONE);
+        pushBox(obs.x, obs.y + 0.08, obs.z + 0.72, 0.20, 0.16, 0.42, [0.88, 0.69, 0.29], 0.2, 0.0, TEX_NONE);
+        pushBox(obs.x - 0.75, wingY, obs.z, 0.95, 0.12, 0.6, [1, 1, 1], 0.18, 0.0, TEX_PTERO_WING);
+        pushBox(obs.x + 0.75, wingY, obs.z, 0.95, 0.12, 0.6, [1, 1, 1], 0.18, 0.0, TEX_PTERO_WING);
       } else {
         // Cactus
-        pushBox(obs.x, 0.98, obs.z, 0.48, 1.96, 0.48, [0.22, 0.58, 0.18], 0.08, 0.0);
-        pushBox(obs.x - 0.42, 1.15, obs.z, 0.38, 0.58, 0.34, [0.22, 0.58, 0.18], 0.08, 0.0);
-        pushBox(obs.x + 0.42, 1.35, obs.z, 0.38, 0.58, 0.34, [0.22, 0.58, 0.18], 0.08, 0.0);
+        pushBox(obs.x, 0.98, obs.z, 0.48, 1.96, 0.48, [1, 1, 1], 0.08, 0.0, TEX_CACTUS);
+        pushBox(obs.x - 0.42, 1.15, obs.z, 0.38, 0.58, 0.34, [1, 1, 1], 0.08, 0.0, TEX_CACTUS);
+        pushBox(obs.x + 0.42, 1.35, obs.z, 0.38, 0.58, 0.34, [1, 1, 1], 0.08, 0.0, TEX_CACTUS);
       }
     }
 
@@ -753,6 +953,7 @@ export function createRayTracer(renderer) {
 
   function dispose() {
     boxTex.dispose();
+    atlasTex.dispose();
     material.dispose();
     quad.geometry.dispose();
   }
